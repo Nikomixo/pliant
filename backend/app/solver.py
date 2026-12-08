@@ -98,6 +98,7 @@ def read_event(occ: Occurrence, start_min: int, week_start: date) -> ScheduledEv
     return ScheduledEvent(
         rule_id=occ.rule_id,
         title=occ.title,
+        category=occ.category,
         start=start,
         end=start + (occ.end - occ.start),
     )

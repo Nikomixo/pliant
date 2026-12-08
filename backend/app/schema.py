@@ -7,9 +7,13 @@ are immutable.
 
 from datetime import date, datetime, time, timedelta
 from enum import IntEnum, StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# Movable events start on this grid, so times stay human (no 2:07 PM workouts)
+# and the solver has fewer start times to consider.
+SLOT_MINUTES = 15
 
 
 class StrictModel(BaseModel):
@@ -33,6 +37,9 @@ class Weekday(IntEnum):
 class EventCategory(StrEnum):
     WORK = "work"
     APPOINTMENT = "appointment"
+    EXERCISE = "exercise"
+    COMMUTE = "commute"
+    SLEEP = "sleep"
 
 
 class Recurrence(StrictModel):
@@ -71,6 +78,7 @@ class FixedEvent(StrictModel):
     That is derived here and never stored, so it cannot contradict the times.
     """
 
+    kind: Literal["fixed_event"] = "fixed_event"
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     category: EventCategory
@@ -99,11 +107,48 @@ class FixedEvent(StrictModel):
         return end - start
 
 
+class SessionGoal(StrictModel):
+    """A number of sessions per week that the solver places, such as exercise.
+
+    Example: at least four one-hour workouts a week, spaced evenly:
+        SessionGoal(id="exercise", title="Exercise", min_sessions_per_week=4,
+                    session_minutes=60)
+
+    For now the solver schedules exactly min_sessions_per_week sessions of
+    exactly session_minutes; nothing rewards more or longer sessions yet.
+    """
+
+    kind: Literal["session_goal"] = "session_goal"
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    category: EventCategory = EventCategory.EXERCISE
+    min_sessions_per_week: int = Field(ge=1, le=14)
+    session_minutes: int = Field(ge=SLOT_MINUTES, le=12 * 60)
+
+    @model_validator(mode="after")
+    def _check_grid(self) -> "SessionGoal":
+        if self.session_minutes % SLOT_MINUTES != 0:
+            raise ValueError(f"session_minutes must be a multiple of {SLOT_MINUTES}")
+        return self
+
+
+# Any stored rule. The `kind` field tells pydantic which model to validate
+# against, so an LLM proposal is checked against exactly one rule type.
+Rule = Annotated[FixedEvent | SessionGoal, Field(discriminator="kind")]
+
+
+class Facts(StrictModel):
+    """Things about the user that rules depend on. None means not known yet."""
+
+    commute_minutes: int | None = Field(default=None, ge=0, le=4 * 60)
+
+
 class ScheduledEvent(StrictModel):
     """One concrete event in the solved schedule."""
 
     rule_id: str
     title: str
+    category: EventCategory
     start: datetime
     end: datetime
 
@@ -119,4 +164,9 @@ class Conflict(StrictModel):
 class ScheduleResult(StrictModel):
     status: Literal["optimal", "feasible", "infeasible"]
     events: tuple[ScheduledEvent, ...] = ()
+    # Fixed rules that clash with each other.
     conflicts: tuple[Conflict, ...] = ()
+    # Session goals that do not fit around the fixed events.
+    unmet_goals: tuple[str, ...] = ()
+    # Facts the schedule needed but did not have; a default was assumed.
+    missing_facts: tuple[str, ...] = ()

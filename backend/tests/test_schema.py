@@ -1,9 +1,9 @@
 from datetime import date, time, timedelta
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
+from app.schema import EventCategory, Facts, FixedEvent, Recurrence, Rule, SessionGoal, Weekday
 
 
 def make_event(**overrides) -> FixedEvent:
@@ -86,3 +86,52 @@ def test_events_are_immutable():
     event = make_event()
     with pytest.raises(ValidationError):
         event.title = "Something else"
+
+
+# --- SessionGoal, Rule, Facts (milestone 2) ---
+
+def make_goal(**overrides) -> SessionGoal:
+    fields = dict(id="exercise", title="Exercise", min_sessions_per_week=4, session_minutes=60)
+    fields.update(overrides)
+    return SessionGoal(**fields)
+
+
+def test_session_goal_defaults_to_exercise():
+    goal = make_goal()
+    assert goal.category == EventCategory.EXERCISE
+    assert goal.kind == "session_goal"
+
+
+def test_session_goal_rejects_off_grid_duration():
+    with pytest.raises(ValidationError, match="multiple of 15"):
+        make_goal(session_minutes=50)
+
+
+def test_session_goal_rejects_zero_sessions():
+    with pytest.raises(ValidationError):
+        make_goal(min_sessions_per_week=0)
+
+
+def test_rule_union_picks_model_by_kind():
+    adapter = TypeAdapter(Rule)
+    goal = adapter.validate_python(
+        {"kind": "session_goal", "id": "x", "title": "Exercise",
+         "min_sessions_per_week": 4, "session_minutes": 60}
+    )
+    event = adapter.validate_python(
+        {"kind": "fixed_event", "id": "s", "title": "Work shift", "category": "work",
+         "start_time": "19:00", "end_time": "07:30", "recurrence": {"weekdays": [2]}}
+    )
+    assert isinstance(goal, SessionGoal)
+    assert isinstance(event, FixedEvent)
+
+
+def test_rule_union_rejects_unknown_kind():
+    with pytest.raises(ValidationError):
+        TypeAdapter(Rule).validate_python({"kind": "wish", "id": "x", "title": "Nap"})
+
+
+def test_facts_start_unknown_and_reject_negative_commute():
+    assert Facts().commute_minutes is None
+    with pytest.raises(ValidationError):
+        Facts(commute_minutes=-5)

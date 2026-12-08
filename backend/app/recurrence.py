@@ -8,7 +8,7 @@ described in docs/time-model.md only has to touch this file.
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from app.schema import FixedEvent, Recurrence, Weekday
+from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
 
 MINUTES_PER_DAY = 24 * 60
 DAYS_PER_WEEK = 7
@@ -20,6 +20,7 @@ class Occurrence:
 
     rule_id: str
     title: str
+    category: EventCategory
     start: datetime
     end: datetime
 
@@ -46,7 +47,7 @@ def occurs_on(recurrence: Recurrence, day: date) -> bool:
 
 def occurrence_on(event: FixedEvent, day: date) -> Occurrence:
     start = datetime.combine(day, event.start_time)
-    return Occurrence(event.id, event.title, start, start + event.duration)
+    return Occurrence(event.id, event.title, event.category, start, start + event.duration)
 
 
 def expand_week(events: list[FixedEvent], week_start: date) -> list[Occurrence]:
