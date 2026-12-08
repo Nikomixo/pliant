@@ -461,7 +461,7 @@ def build_model(
         # `must` on a session goal changes nothing here: its count is
         # already hard, and spacing cannot be (it is just ranked first).
         if is_must(goal) and not isinstance(goal, SessionGoal):
-            model.add(parts[goal.id].penalty == 0)
+            model.add(parts[goal.id].must_part == 0)
 
     model.add_no_overlap(intervals)
     if frozen is not None:

@@ -10,8 +10,8 @@ built in minutes so they share one no-overlap constraint with fixed events.
 """
 
 from collections import defaultdict
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
@@ -60,6 +60,34 @@ class GoalParts:
     intervals: list[cp_model.IntervalVar]
     penalty: cp_model.LinearExprT  # 0 when the soft part is fully met
 
+    @property
+    def must_part(self) -> cp_model.LinearExprT:
+        """What `must` forces to 0: the whole penalty, unless a goal says
+        otherwise."""
+        return self.penalty
+
+
+@dataclass
+class RhythmParts(GoalParts):
+    # This week's deviations only, without last week's bedtimes: a `must`
+    # rhythm holds this week to one bedtime, whatever last week did.
+    this_week: cp_model.LinearExprT = 0
+
+    @property
+    def must_part(self) -> cp_model.LinearExprT:
+        return self.this_week
+
+
+@dataclass(frozen=True)
+class LastWeek:
+    """How the real week before ended, in minutes from this week's Monday
+    00:00 (so negative). Given, it replaces the loop assumption at the start
+    of the week (see boundary.py); without it each week is a loop.
+    """
+
+    sleep_starts: tuple[int, ...] = ()  # each of last week's sleeps
+    last_sessions: Mapping[str, int] = field(default_factory=dict)  # goal id -> last session start
+
 
 @dataclass
 class SleepParts(GoalParts):
@@ -75,13 +103,15 @@ Blocked = Sequence[tuple[int, int]]
 
 
 def add_session_goal(
-    model: cp_model.CpModel, goal: SessionGoal, blocked: Blocked = ()
+    model: cp_model.CpModel, goal: SessionGoal, blocked: Blocked = (),
+    last_start: int | None = None,
 ) -> GoalParts:
     """Movable sessions for one goal, and their spacing penalty.
 
     No session starts inside a `blocked` range (a session that starts just
     before one may run into it, the way an overnight shift belongs to the
-    day it starts).
+    day it starts). `last_start` is last week's last session (minutes,
+    negative), if known: the gap from it to the first session counts too.
     """
     count = goal.min_sessions_per_week
     size_slots = goal.session_minutes // SLOT_MINUTES
@@ -110,7 +140,9 @@ def add_session_goal(
             Placement(goal.id, goal.title, goal.category, start, goal.session_minutes, movable=True)
         )
 
-    return GoalParts(placements, intervals, spacing_penalty(model, slots, goal.id, blocked))
+    last_slot = None if last_start is None else last_start // SLOT_MINUTES
+    return GoalParts(placements, intervals,
+                     spacing_penalty(model, slots, goal.id, blocked, last_slot))
 
 
 def allowed_starts(last_slot: int, blocked: Blocked) -> cp_model.Domain:
@@ -125,7 +157,8 @@ def allowed_starts(last_slot: int, blocked: Blocked) -> cp_model.Domain:
 
 
 def spacing_penalty(
-    model: cp_model.CpModel, slots: list[cp_model.IntVar], name: str, blocked: Blocked = ()
+    model: cp_model.CpModel, slots: list[cp_model.IntVar], name: str, blocked: Blocked = (),
+    last_slot: int | None = None,
 ) -> cp_model.LinearExprT:
     """How unevenly the sessions are spread over the week (0 = perfectly even).
 
@@ -143,6 +176,10 @@ def spacing_penalty(
     week is that much shorter. Gaps across a pause then count only the free
     time, so sessions spread over the free days instead of being pushed to
     their edges.
+
+    With `last_slot` (last week's last session, a negative slot), the gap
+    from it to the first session is one more gap with the same ideal. The
+    loop gap stays too: it is the best guess of how next week starts.
     """
     count = len(slots)
     week = WEEK_SLOTS - sum(end - start for start, end in blocked)
@@ -151,14 +188,22 @@ def spacing_penalty(
     gaps = [later - earlier for earlier, later in zip(slots, slots[1:])]
     gaps.append(slots[0] + week - slots[-1])  # wrap around to next week
 
-    squares = []
-    for i, gap in enumerate(gaps):
-        deviation = model.new_int_var(-WEEK_SLOTS, count * WEEK_SLOTS, f"dev_{name}_{i}")
-        model.add(deviation == count * gap - week)
-        square = model.new_int_var(0, (count * WEEK_SLOTS) ** 2, f"sq_{name}_{i}")
-        model.add_multiplication_equality(square, [deviation, deviation])
-        squares.append(square)
+    squares = [_squared_deviation(model, gap, count, week, 1, f"{name}_{i}")
+               for i, gap in enumerate(gaps)]
+    if last_slot is not None:
+        # Up to two weeks long: last week's start can be up to a week back.
+        squares.append(_squared_deviation(model, slots[0] - last_slot, count, week, 2,
+                                          f"{name}_last_week"))
     return sum(squares)
+
+
+def _squared_deviation(model, gap, count, week, max_weeks, name) -> cp_model.IntVar:
+    """(count * gap - week)^2 for a gap of at most `max_weeks` weeks."""
+    deviation = model.new_int_var(-WEEK_SLOTS, max_weeks * count * WEEK_SLOTS, f"dev_{name}")
+    model.add(deviation == count * gap - week)
+    square = model.new_int_var(0, (max_weeks * count * WEEK_SLOTS) ** 2, f"sq_{name}")
+    model.add_multiplication_equality(square, [deviation, deviation])
+    return square
 
 
 def _free_time_before(
@@ -178,9 +223,12 @@ def _free_time_before(
     return slot - sum(shift)
 
 
-def spacing_score(start_minutes: Sequence[int], blocked: Blocked = ()) -> int:
+def spacing_score(
+    start_minutes: Sequence[int], blocked: Blocked = (), last_start: int | None = None
+) -> int:
     """The spacing penalty for sessions at these starts (minutes from the
-    week start, on the 15-minute grid). Same formula as spacing_penalty."""
+    week start, on the 15-minute grid), with last week's last session at
+    `last_start` if given. Same formula as spacing_penalty."""
     def free(slot):
         return slot - sum(end - start for start, end in blocked if slot >= end)
 
@@ -188,17 +236,25 @@ def spacing_score(start_minutes: Sequence[int], blocked: Blocked = ()) -> int:
     week = WEEK_SLOTS - sum(end - start for start, end in blocked)
     count = len(slots)
     gaps = [b - a for a, b in zip(slots, slots[1:])] + [slots[0] + week - slots[-1]]
+    if last_start is not None:
+        gaps.append(slots[0] - last_start // SLOT_MINUTES)
     return sum((count * gap - week) ** 2 for gap in gaps)
 
 
 # --- Sleep -----------------------------------------------------------------
 
-def add_sleep(model: cp_model.CpModel, rule: SleepRule) -> SleepParts:
+def add_sleep(
+    model: cp_model.CpModel, rule: SleepRule, last_week: LastWeek | None = None
+) -> SleepParts:
     """Seven main sleeps, each between the minimum and the target length.
 
     The minimum is hard (it is the variable's lower bound). The penalty is
     the total time short of the target, in slots, so minimizing it gets every
     sleep as close to the target as the fixed events allow.
+
+    Without `last_week`, the week is a loop (see below). With it, the first
+    sleep follows last week's real last sleep instead, and whatever of last
+    week runs into this Monday is a fixed event (the solver adds those).
     """
     min_len = rule.min_minutes // SLOT_MINUTES
     target_len = rule.target_minutes // SLOT_MINUTES
@@ -217,10 +273,20 @@ def add_sleep(model: cp_model.CpModel, rule: SleepRule) -> SleepParts:
         model.add(gap >= MIN_SLEEP_GAP_SLOTS)
         model.add(gap <= MAX_SLEEP_GAP_SLOTS)
 
+    if last_week is not None and last_week.sleep_starts:
+        # The gap from last week's real last sleep to this week's first.
+        gap = slots[0] - max(last_week.sleep_starts) // SLOT_MINUTES
+        model.add(gap >= MIN_SLEEP_GAP_SLOTS)
+        model.add(gap <= MAX_SLEEP_GAP_SLOTS)
+
     placements, intervals = [], []
     for i, (slot, length) in enumerate(zip(slots, lengths)):
         placements.append(_sleep_placement(rule, slot, length, movable=True))
         intervals.append(_sleep_interval(model, slot, length, f"sleep_{i}"))
+
+    shortfall = sum(target_len - length for length in lengths)
+    if last_week is not None:
+        return SleepParts(placements, intervals, shortfall, slots, lengths)
 
     # Only the last sleep can run past Sunday midnight. Because the week is a
     # loop, that overflow is also this Monday's early morning: add a copy of
@@ -229,8 +295,6 @@ def add_sleep(model: cp_model.CpModel, rule: SleepRule) -> SleepParts:
     wrapped = slots[-1] - WEEK_SLOTS
     placements.append(_sleep_placement(rule, wrapped, lengths[-1]))
     intervals.append(_sleep_interval(model, wrapped, lengths[-1], "sleep_wrapped"))
-
-    shortfall = sum(target_len - length for length in lengths)
     return SleepParts(placements, intervals, shortfall, slots, lengths)
 
 
@@ -255,27 +319,42 @@ def _sleep_interval(model, slot, length, name) -> cp_model.IntervalVar:
 
 
 def add_sleep_rhythm(
-    model: cp_model.CpModel, rule: SleepRhythmRule, sleep: SleepParts
-) -> GoalParts:
+    model: cp_model.CpModel, rule: SleepRhythmRule, sleep: SleepParts,
+    last_week: LastWeek | None = None,
+) -> RhythmParts:
     """Keep every sleep starting at the same time of day, days off included.
 
     The solver picks a usual bedtime. Each sleep pays for how far its start
     is from it, measured around the clock (23:00 and 01:00 are 2 hours
     apart, not 22). Each sleep pays on its own, so when something forces one
     sleep to move, the cheapest fix is to move only that sleep.
+
+    Last week's bedtimes, if given, pay the same way. They cannot move, so
+    they pull the usual bedtime toward last week's, and it only changes when
+    this week forces it.
     """
     usual = model.new_int_var(0, DAY_SLOTS - 1, f"{rule.id}_usual_bedtime")
-    deviations = []
+    this_week = []
     for i, slot in enumerate(sleep.slots):
         time_of_day = model.new_int_var(0, DAY_SLOTS - 1, f"{rule.id}_tod_{i}")
         model.add_modulo_equality(time_of_day, slot, DAY_SLOTS)
-        distance = model.new_int_var(0, DAY_SLOTS - 1, f"{rule.id}_dist_{i}")
-        model.add_abs_equality(distance, time_of_day - usual)
-        # Around the clock: going the other way round may be shorter.
-        deviation = model.new_int_var(0, DAY_SLOTS // 2, f"{rule.id}_dev_{i}")
-        model.add_min_equality(deviation, [distance, DAY_SLOTS - distance])
-        deviations.append(deviation)
-    return GoalParts([], [], sum(deviations))
+        this_week.append(_bedtime_deviation(model, time_of_day, usual, f"{rule.id}_{i}"))
+    past = [
+        # Python's % is never negative, so a negative start still gives its time of day.
+        _bedtime_deviation(model, (start // SLOT_MINUTES) % DAY_SLOTS, usual, f"{rule.id}_last_{i}")
+        for i, start in enumerate(last_week.sleep_starts if last_week else ())
+    ]
+    return RhythmParts([], [], sum(this_week) + sum(past), this_week=sum(this_week))
+
+
+def _bedtime_deviation(model, time_of_day, usual, name) -> cp_model.IntVar:
+    """How far a bedtime is from the usual one, around the clock."""
+    distance = model.new_int_var(0, DAY_SLOTS - 1, f"dist_{name}")
+    model.add_abs_equality(distance, time_of_day - usual)
+    # Around the clock: going the other way round may be shorter.
+    deviation = model.new_int_var(0, DAY_SLOTS // 2, f"dev_{name}")
+    model.add_min_equality(deviation, [distance, DAY_SLOTS - distance])
+    return deviation
 
 
 # --- Moves since the previous schedule --------------------------------------
