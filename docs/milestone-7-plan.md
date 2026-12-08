@@ -1,6 +1,6 @@
 # Milestone 7: impossible request (scenario 7)
 
-Status: in progress.
+Status: done (commits `43f5788` to `daeb286`). See "Findings" at the end.
 
 **Scenario 7:** more exercise than the free time allows. The system warns and names the conflicting rules instead of breaking a hard rule.
 
@@ -84,3 +84,17 @@ No new dependencies. No config changes.
 - Reporting a sleep shortfall caused by fixed events alone.
 - More or longer sessions than the minimum ("at least four" still schedules exactly four when they fit).
 - The general `Modify` rule (milestone 8, outlined in `docs/milestone-6-plan.md`).
+
+## Findings
+
+1. **Too much exercise now gives a schedule.** In the week of 2026-12-21, seven 12-hour sessions give 4 sessions and the report "only 4 of 7 sessions fit: they need 84 h and about 72 h are free; the time goes to sleep (42 h), shift-weekly (40.5 h), shift-sat (13.5 h)". Shifts, commutes and the sleep minimum are untouched. Seven 10-hour sessions (70 h, under the 72 h free) give 5, and the reason correctly says the free time comes in gaps that are too short.
+2. **Earlier schedules are identical.** The count search only runs when the normal passes find the week infeasible, so every earlier test passes unchanged. The two all-or-nothing tests now use `must` goals; their assertions did not change.
+3. **Sleep cut by exercise is reported (condition a).** With 12 free hours a day and seven 5-hour sessions, all 7 sessions are placed and sleep drops to 7 hours. A sleep `UnmetGoal` names `exercise`: "7 h short of the 8-hour target … without it, 0 h short". Only the part exercise adds is blamed on it. A shortfall the fixed events force alone is still not reported (milestone 3's squeezed-week test). In the normal-goal version of the "fail together" test, sleep can therefore also be reported, for its target, naming exercise, never for its minimum. This is more than the plan's "only exercise is unmet".
+4. **Paused weeks count against the scaled count.** With the exercise goal paused Monday to Wednesday, the report says "only 1 of 4 sessions fit", matching the pause report's 4. The first version of the time accounting counted paused days twice ("about 0 h are free"); now only time outside the paused days counts (23.5 h free).
+5. **Dropped sessions name what took their slot.** A one-off 21-hour course on Tuesday drops the count from 4 to 2. The dropped Tuesday session names `course`. A dropped session whose old slot a moved sleep now fills names `sleep`, by the same overlap rule as milestone 4.
+6. **Time limit and determinism (condition d).**
+   - The count search and the passes after it share the one `TIME_LIMIT_SECONDS` deadline.
+   - Each check also has a deterministic work limit, so a check cut short is cut short the same way on every run. If any check does not finish, the result is marked `feasible`, not `optimal`.
+   - With no time at all, the result is still a valid `feasible` schedule.
+   - The same input gave the same result on repeated runs. Only a check cut off by the wall clock on a very slow machine could differ, the same caveat as the existing passes.
+7. **The search is cheap.** Scenario 7's impossible weeks solve in about 0.2 seconds, and the whole scenario 7 test file runs in about 1.5 seconds.
