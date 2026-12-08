@@ -5,7 +5,7 @@ returns JSON. No scheduling logic lives here. See docs/milestone-11-plan.md.
 
 Run from the backend folder:
 
-    ..\\.venv\\Scripts\\python -m app.main
+    ..\\.venv\\Scripts\\python -m app.api.main
 
 SECURITY: the server binds to 127.0.0.1 only, and there is deliberately no
 setting to change that. There is no authentication: anyone who can reach
@@ -29,7 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api_models import (
+from app.api.api_models import (
     ERROR_STATUS,
     AppliedOut,
     ChangeRequest,
@@ -60,7 +60,7 @@ from app.core.schema import Facts, JoinProblem, Rule
 from app.store.storage import SCHEMA_VERSION, Store, database_path
 
 # Settings come from the environment; .env (repo root) fills in what is unset.
-load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 
 # Fixed until authentication exists (see SECURITY above).
 HOST = "127.0.0.1"

@@ -91,7 +91,7 @@ pliant/
       solver/             solver.py goals.py buffers.py priority.py
                           pauses.py shortfall.py changes.py boundary.py
       store/              storage.py planner.py
-      main.py api_models.py                          # api
+      api/                main.py api_models.py
     data/                 # the SQLite database (ignored by git)
     tests/                # pytest; reference scenarios, storage, API, layers
   demo/                   # scripts that print solved weeks

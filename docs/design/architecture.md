@@ -32,7 +32,7 @@ Notes on the rules:
 
 ## Module map
 
-Paths are relative to `backend/app/`. Each layer's modules are moving into its own folder (see "Proposed refactor" below); modules not moved yet are still directly in `backend/app/`.
+Paths are relative to `backend/app/`. Each layer has its own folder, and a module's layer is the folder it is in.
 
 | Module | Layer | What it does |
 |---|---|---|
@@ -49,8 +49,8 @@ Paths are relative to `backend/app/`. Each layer's modules are moving into its o
 | `solver/solver.py` | solver | `solve_week`: builds the model from the rules, runs the ranked passes, and reads back the result. |
 | `store/storage.py` | store | `Store`: SQLite tables for revisions, rules, facts and schedule versions; transactions. No solver code. |
 | `store/planner.py` | store | `plan_week`, `prepare_change`, `commit_change`, `apply_change`: validate a change, re-plan stored weeks with the solver, save in one transaction, fingerprints, stale checks. |
-| `api_models.py` | api | `ErrorCode` and its HTTP statuses; request and response models. Imports only core, so the llm layer may use it. |
-| `main.py` | api | The FastAPI app: endpoints, error handlers, the store per request, settings, `python -m app.main`. |
+| `api/api_models.py` | api | `ErrorCode` and its HTTP statuses; request and response models. Imports only core, so the llm layer may use it. |
+| `api/main.py` | api | The FastAPI app: endpoints, error handlers, the store per request, settings, `python -m app.api.main`. |
 
 ## Current exceptions
 
@@ -63,14 +63,16 @@ No code was changed when this document was written.
 ## How the test works
 
 `backend/tests/test_architecture.py` reads every module in `backend/app/` with Python's `ast` module (nothing is imported or run) and collects its `import` and `from ... import` statements, including relative ones. Then it checks:
-- every module has a layer (a new module must be added to the map in the test, and here)
+- every module is in a layer folder (a module's layer is its folder; add new modules to the module map here)
 - every import from `app` is allowed for the importing module's layer
 - every third-party package tied to a layer is only imported by that layer
 - the known exceptions still exist (remove them from the list once fixed)
 
-Any module named `llm*.py` or placed in `app/llm/` belongs to the llm layer automatically.
+Any module placed in `app/llm/` belongs to the llm layer automatically.
 
-## Proposed refactor: one folder per layer (not a milestone; separate labeled commits before milestone 12)
+## Refactor: one folder per layer (done)
+
+Done on the branch `refactor-layers` as five labeled commits, `refactor(layers) 1/5` to `5/5`, before milestone 12. It was not a milestone. The plan below is kept as it was carried out.
 
 **Not done yet.** A pure move: files change folders and import lines change; no function, behavior or test assertion changes.
 

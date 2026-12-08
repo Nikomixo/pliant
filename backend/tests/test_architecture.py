@@ -2,8 +2,8 @@
 
 Every module in backend/app is read with `ast` (nothing is imported or run)
 and its imports are checked against the layer it belongs to. A module's
-layer is its folder (app/core/schema.py is in core); modules not moved into
-a layer folder yet are listed in LAYER_OF. See the architecture document.
+layer is its folder: app/core/schema.py is in core. See the architecture
+document.
 """
 
 import ast
@@ -16,24 +16,18 @@ APP = Path(__file__).resolve().parent.parent / "app"
 # One folder per layer: app/core, app/solver, app/store, app/api, app/llm.
 LAYER_FOLDERS = {"core", "solver", "store", "api", "llm"}
 
-# Modules still directly in app/, not yet moved into their layer's folder.
-LAYER_OF = {
-    "api_models": "api",
-    "main": "api",
-}
-
 # Layers each layer may import from (inside `app`).
 ALLOWED = {
     "core": {"core"},
     "solver": {"core", "solver"},
     "store": {"core", "solver", "store"},
     "api": {"core", "store", "api"},
-    "llm": {"core"},  # plus api_models, below
+    "llm": {"core"},  # plus api.api_models, below
 }
 
 # The only api module the llm layer may import: the request and response
 # shapes, which import nothing but core.
-LLM_MAY_IMPORT = {"api_models"}
+LLM_MAY_IMPORT = {"api.api_models"}
 
 # Third-party packages only one layer may import.
 PACKAGE_LAYER = {
@@ -60,7 +54,7 @@ EXCEPTION_CEILING: frozenset[tuple[str, str]] = frozenset()
 
 def module_names() -> list[str]:
     """Every module in app, by its name inside the package (for example
-    "schema", or "llm.prompts" once folders exist)."""
+    "core.schema")."""
     names = []
     for path in sorted(APP.rglob("*.py")):
         if path.name == "__init__.py":
@@ -70,14 +64,10 @@ def module_names() -> list[str]:
 
 
 def layer_of(module: str) -> str | None:
-    """The layer of a module: its folder ("core.schema" is in core), or its
-    entry in LAYER_OF for a module still directly in app/."""
+    """The layer of a module: the folder it is in ("core.schema" is in
+    core). None for a module outside the layer folders."""
     folder = module.split(".")[0]
-    if module.startswith("llm_"):
-        return "llm"
-    if folder in LAYER_FOLDERS and ("." in module or module not in LAYER_OF):
-        return folder
-    return LAYER_OF.get(module)
+    return folder if folder in LAYER_FOLDERS else None
 
 
 def imports_of(module: str) -> tuple[set[str], set[str]]:
@@ -138,7 +128,7 @@ def broken_rules(module: str) -> list[str]:
 
 def test_every_module_has_a_layer():
     missing = [m for m in module_names() if layer_of(m) is None]
-    assert missing == [], f"give these a layer in test_architecture.py and architecture.md: {missing}"
+    assert missing == [], f"put these in a layer folder (see architecture.md): {missing}"
 
 
 @pytest.mark.parametrize("module", module_names())
@@ -176,11 +166,11 @@ def write(folder: Path, name: str, source: str) -> None:
 
 
 @pytest.mark.parametrize("module, source, expected", [
-    ("llm_chat", "from app.solver.solver import solve_week\n", "llm_chat (llm) imports solver.solver (solver)"),
+    ("llm.chat", "from app.solver.solver import solve_week\n", "llm.chat (llm) imports solver.solver (solver)"),
     ("llm.prompts", "from app.store import planner\n", "llm.prompts (llm) imports store.planner (store)"),
-    ("llm_chat", "import ortools\n", "only the solver layer"),
+    ("llm.chat", "import ortools\n", "only the solver layer"),
     ("core.schema", "from app.store.storage import Store\n", "core.schema (core) imports store.storage (store)"),
-    ("main", "from app.solver.goals import x\n", "main (api) imports solver.goals (solver)"),
+    ("api.main", "from app.solver.goals import x\n", "api.main (api) imports solver.goals (solver)"),
     ("solver.goals", "from fastapi import FastAPI\n", "only the api layer"),
 ])
 def test_a_forbidden_import_is_caught(fake_app, module, source, expected):
@@ -190,9 +180,9 @@ def test_a_forbidden_import_is_caught(fake_app, module, source, expected):
 
 
 @pytest.mark.parametrize("module, source", [
-    ("llm_chat", "from app.api_models import ChangeRequest\nfrom app.core.schema import Rule\nimport anthropic\n"),
+    ("llm.chat", "from app.api.api_models import ChangeRequest\nfrom app.core.schema import Rule\nimport anthropic\n"),
     ("store.planner", "from app.solver.solver import solve_week\nfrom app.store.storage import Store\n"),
-    ("main", "from app.store.planner import plan_week\n"),
+    ("api.main", "from app.store.planner import plan_week\n"),
 ])
 def test_an_allowed_import_passes(fake_app, module, source):
     write(fake_app, module, source)

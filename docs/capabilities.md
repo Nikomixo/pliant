@@ -88,4 +88,4 @@ From the repo root, with the virtual environment set up:
 
 The demos print each solved week, the changes and their causes, and any join problems between weeks. See [demo/](../demo/).
 
-To try the API, start it from the `backend` folder with `..\.venv\Scripts\python -m app.main` and open `http://127.0.0.1:8000/docs`. See the [README](../README.md).
+To try the API, start it from the `backend` folder with `..\.venv\Scripts\python -m app.api.main` and open `http://127.0.0.1:8000/docs`. See the [README](../README.md).
