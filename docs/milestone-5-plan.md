@@ -1,6 +1,6 @@
 # Milestone 5: late start (scenario 5)
 
-Status: in progress.
+Status: done (commits `bcb6706` to `735013f`). See "Findings" at the end.
 
 **Scenario 5:** "I'm starting work two hours late today." Only the start moves: the shift becomes 9:00 PM to 7:30 AM, and the end time and the commute home stay unchanged. Sleep stays at least 6 hours, and unrelated events do not change.
 
@@ -102,3 +102,16 @@ No new dependencies.
 - Deleting old overrides (storage).
 - Relative timing ("after work").
 - Resolving "today" and similar phrases (the LLM's job).
+
+## Findings
+
+1. **A late start moves the start only.** After the correction, `Override.end_time` is optional and left out by default, so "starting two hours late" needs only the new start. In the week of 2026-12-14 the change list is exactly the shift (19:00 to 21:00) and its trip to work (18:30 to 20:30), both naming `late-start`. Everything after the shift, Thursday's sleep included, is identical.
+2. **Commute trips only carry an override when their end of the shift moved.** At first both trips copied the shift's `override_id`, so the unchanged trip home looked overridden. Now the trip to work carries it when the start moved, and the trip home when the end moved.
+3. **The exercise exchange rate was too low.** With the milestone 4 rate (a session 3 hours off), one session forced out by an override that moves the end set off three more "re-balancing" moves of unrelated sessions. At 8 hours it still happened; from 12 hours on, only the forced session moved. The rate is now a full day, which gives a margin and is easy to explain. Milestone 4's re-balancing tests still pass.
+4. **Two kinds of cause.** Milestone 4's check that every cause overlaps the old slot only applies to sleep and exercise. Shifts and commutes name their override instead, and scenario 5's tests check each kind separately.
+5. **A start-only change counts as "moved".** The kind follows the start; the before and after times show that the shift also got shorter.
+6. **Frozen time limits.**
+   - Only sleeps and sessions are frozen. Fixed events follow the current rules even in the past. A rule deleted after its event happened is reported as removed; storage will need to keep the record.
+   - The carried-in sleep at the start of Monday is modeled as a copy of this week's Sunday sleep (the week loop), not as last week's real sleep. Freezing early Monday therefore does not pin it to what really happened.
+   - An override the previous schedule already shows passes even after its shift has started, so re-solving later in the week does not fail on it.
+7. **Explanations respect the past.** The checks behind `unmet` use the same frozen constraints, so a goal that no longer fits because of what already happened is still reported.
