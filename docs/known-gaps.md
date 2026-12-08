@@ -28,6 +28,10 @@ states the buffers they want); 12, forward re-planning was manual
 
 3. **Relative timing.** "After work" or "before my shift" has no rule type,
    though CLAUDE.md requires it to resolve to the actual event and move with it.
+   It needs a new solver rule type (an event anchored to another rule's
+   occurrence, with an offset, that moves when that occurrence moves), not
+   only LLM work: the LLM can only propose rules that exist. Planned as a
+   small solver milestone before or alongside milestone 12 (roadmap).
 4. **Asking which goal wins.** Conflicts between goals are reported but not
    asked about or stored. Until then the session count always beats the sleep
    target (milestone 7).
