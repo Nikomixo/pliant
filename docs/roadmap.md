@@ -26,9 +26,8 @@ What comes next, in order. Gaps are referred to by their number in [known-gaps.m
 6. **Before daily use: the past stays as it happened (gap 11).** Today a rule deleted mid-week also removes its earlier occurrences that week. Once the calendar is used every day, what already happened must stay put, so this is fixed before the app that makes daily use possible.
 7. **Authentication and HTTPS (gap 14), before the mobile PWA and voice.** The app on a phone reaches the API over the network, so the API must not be exposed without them. CORS is then allowed for the app's own origin and localhost only.
 8. **Web interface and voice.** The mobile-first PWA, then voice input.
-9. **Daylight saving time (gap 1), before calendar sync and before March 14, 2027.** On that Sunday, US clocks spring forward at 2:00 AM; the overnight shifts in scenario 1 cross the change. If the calendar is in real use by then, this must be fixed first.
-10. **Google Calendar sync.**
-11. **Final write-up.** The M.S. report: the design ([design/architecture.md](design/architecture.md) and the milestone plans), each rubric criterion with its evidence (the covering tests in `capabilities.md` and the held-out evaluation), and what is still missing ([known-gaps.md](known-gaps.md)).
+9. **Daylight saving time (gap 1), before March 14, 2027.** On that Sunday, US clocks spring forward at 2:00 AM; the overnight shifts in scenario 1 cross the change. If the calendar is in real use by then, this must be fixed first.
+10. **Final write-up.** The M.S. report: the design ([design/architecture.md](design/architecture.md) and the milestone plans), each rubric criterion with its evidence (the covering tests in `capabilities.md` and the held-out evaluation), and what is still missing ([known-gaps.md](known-gaps.md)).
 
 **Not scheduled yet:** gaps 5, 6, 8 to 10, 13 and 16 to 18. Each is to be placed in a milestone, or done as a small fix, when it starts to matter.
 
