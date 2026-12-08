@@ -23,7 +23,7 @@ Rows per rubric criterion, by status (a row is counted once under each criterion
 | Clarifying questions | 0 | 2 | 1 |
 | Explanation | 3 | 0 | 0 |
 | Temporary overrides | 3 | 0 | 1 |
-| Effort to use | 0 | 0 | 3 |
+| Effort to use | 0 | 0 | 2 |
 | Control and recovery | 5 | 0 | 1 |
 
 This counts rows; it is not a score. Language Input and Effort to use have nothing built yet: both need the LLM layer (milestone 12) and an interface.
@@ -83,7 +83,6 @@ The solver and storage can be used from Python or through the local HTTP API. Th
 | Authentication, so the API can be used beyond this machine | planned | — | — | before any exposure | — |
 | Clarifying questions, only when the answer changes the schedule | planned | "Does your shift still end at 7:30?" | — | 12 | Clarifying questions |
 | Mobile app (PWA) | planned | — | — | later | Effort to use |
-| Google Calendar sync | planned; needs daylight saving time first (gap 1) | — | — | later | Effort to use |
 | Voice input | planned | — | — | later | Language Input |
 
 ## Can't do yet
