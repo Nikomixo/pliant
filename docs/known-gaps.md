@@ -19,7 +19,7 @@ states the buffers they want); 12, forward re-planning was manual
 1. **Daylight saving time is not handled.** Every day is assumed to be 24
    hours. Overnight shifts cross the transition, so durations and exported
    times are off by an hour twice a year. See `time-model.md`. Must be fixed
-   before real dates or Google Calendar sync.
+   before real dates.
 2. **A missing commute is scheduled as 0 minutes.** It is reported in
    `missing_facts`, but the schedule is built as if there were no commute
    until the fact is supplied.
