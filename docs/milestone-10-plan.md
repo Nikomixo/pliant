@@ -1,6 +1,6 @@
 # Milestone 10: storage (rules, facts, schedule versions)
 
-Status: approved with changes (recorded below); being built.
+Status: done (commits `1152d97` and `66ff53f`). See "Findings" at the end.
 
 **Problem:** nothing is stored. Every caller (tests, demo scripts) builds the rules, the facts, the previous schedule and last week's schedule by hand and passes them to `solve_week`. So:
 - There is no "current calendar" to re-plan against. `previous` and `last_week` exist in the solver but nothing supplies them.
@@ -129,3 +129,12 @@ No changes to the solver or the schema. `ChangeOutcome` and `Refusal` live in `p
 - Daylight saving time (`time-model.md`): datetimes stay naive, as in the solver.
 
 The general `Modify` rule outlined in `milestone-6-plan.md` as milestone 10 becomes milestone 11.
+
+## Findings
+
+1. **Scenario 4 runs unchanged through the store.** Adding the doctor moves only Tuesday's sleep in the week of 2026-12-14, the week of 2026-12-21 is re-solved from it, and the two weeks join with no problems. Version 1 of both weeks stays readable.
+2. **Solving everything before writing makes rollback simple.** No week is written until every week has solved, so a refusal in a later week needs no undo of earlier writes. The transaction only guards the writes themselves.
+3. **Stored weeks can have gaps** (planning resumes after a month away). A week follows the week before it only if that week is exactly 7 days earlier; otherwise it is solved without `last_week`, and the join check skips the pair.
+4. **The base weeks have nothing crossing Sunday midnight** (sleep is 9:00 AM to 5:00 PM), so the link between planned weeks shows in the bedtime, the same in both weeks, rather than in a carried-in event.
+5. **Gap 11 is narrowed, not closed.** Ended weeks are never re-solved, so deleting a rule no longer rewrites them. Inside the current week, fixed events that already happened still follow the current rules.
+6. **Test time:** the 30 new tests add about 15 seconds (318 tests in about 56 s).

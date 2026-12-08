@@ -10,7 +10,8 @@ number always means the same gap.
 Fixed so far: weeks solved in isolation did not join up, and scenario 7
 differed between weeks without explanation (both milestone 8, before
 numbers were fixed); 7, no buffers around sleep (milestone 9: the user
-states the buffers they want).
+states the buffers they want); 12, forward re-planning was manual
+(milestone 10: `apply_change` re-plans every stored week that has not ended).
 
 ## Bugs
 
@@ -51,13 +52,12 @@ states the buffers they want).
 
 ## Smaller limits
 
-11. **Only sleeps and sessions are frozen in the past.** Fixed events follow
-    the current rules even after they happened, so deleting a rule rewrites
-    history (milestone 5, finding 6).
-12. **Forward re-planning is manual.** When a week changes after the next
-    week was planned, the next week must be re-solved with `last_week` set to
-    the new week and `previous` set to its old schedule. Nothing does this
-    automatically until weeks are stored (milestone 8, section 5).
+11. **Fixed events in the current week follow the current rules, even
+    after they happened.** Only sleeps and sessions are frozen before the
+    current time, so deleting a rule mid-week removes its earlier
+    occurrences that week too. Ended weeks are stored and never re-solved
+    (milestone 10), so the gap is limited to the current week
+    (milestone 5, finding 6).
 13. **No travel to appointments.** Only work shifts get a commute. A trip to
     an appointment or a meetup should be its own calendar block, like the
     work commute, with its length stored as a fact. Separate from buffers,
