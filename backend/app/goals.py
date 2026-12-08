@@ -69,14 +69,28 @@ class SleepParts(GoalParts):
 
 # --- Exercise sessions -----------------------------------------------------
 
-def add_session_goal(model: cp_model.CpModel, goal: SessionGoal) -> GoalParts:
-    """Movable sessions for one goal, and their spacing penalty."""
+# Slot ranges [start, end) in which a goal's sessions may not start, such as
+# the days the goal is paused. Sorted and non-overlapping.
+Blocked = Sequence[tuple[int, int]]
+
+
+def add_session_goal(
+    model: cp_model.CpModel, goal: SessionGoal, blocked: Blocked = ()
+) -> GoalParts:
+    """Movable sessions for one goal, and their spacing penalty.
+
+    No session starts inside a `blocked` range (a session that starts just
+    before one may run into it, the way an overnight shift belongs to the
+    day it starts).
+    """
     count = goal.min_sessions_per_week
     size_slots = goal.session_minutes // SLOT_MINUTES
 
-    # Each session starts on a 15-minute slot and must end inside the week.
+    # Each session starts on a 15-minute slot, outside the blocked ranges,
+    # and must end inside the week.
+    allowed = allowed_starts(WEEK_SLOTS - size_slots, blocked)
     slots = [
-        model.new_int_var(0, WEEK_SLOTS - size_slots, f"slot_{goal.id}_{i}")
+        model.new_int_var_from_domain(allowed, f"slot_{goal.id}_{i}")
         for i in range(count)
     ]
 
@@ -96,11 +110,22 @@ def add_session_goal(model: cp_model.CpModel, goal: SessionGoal) -> GoalParts:
             Placement(goal.id, goal.title, goal.category, start, goal.session_minutes, movable=True)
         )
 
-    return GoalParts(placements, intervals, spacing_penalty(model, slots, goal.id))
+    return GoalParts(placements, intervals, spacing_penalty(model, slots, goal.id, blocked))
+
+
+def allowed_starts(last_slot: int, blocked: Blocked) -> cp_model.Domain:
+    """Slots 0..last_slot, minus the blocked ranges."""
+    bounds, start = [], 0
+    for b_start, b_end in blocked:
+        if b_start > start:
+            bounds.append([start, min(b_start - 1, last_slot)])
+        start = max(start, b_end)
+    bounds.append([start, last_slot])
+    return cp_model.Domain.from_intervals([b for b in bounds if b[0] <= b[1]])
 
 
 def spacing_penalty(
-    model: cp_model.CpModel, slots: list[cp_model.IntVar], name: str
+    model: cp_model.CpModel, slots: list[cp_model.IntVar], name: str, blocked: Blocked = ()
 ) -> cp_model.LinearExprT:
     """How unevenly the sessions are spread over the week (0 = perfectly even).
 
@@ -112,28 +137,58 @@ def spacing_penalty(
     count^2 * (gap - ideal)^2, scaled by count so it stays an integer.
     Squaring means one very long gap costs more than several slightly-off ones.
     See spacing_score below for the same formula on plain numbers.
+
+    With blocked (paused) ranges, the week is measured as if they were cut
+    out: each start is moved back by the blocked time before it, and the
+    week is that much shorter. Gaps across a pause then count only the free
+    time, so sessions spread over the free days instead of being pushed to
+    their edges.
     """
     count = len(slots)
+    week = WEEK_SLOTS - sum(end - start for start, end in blocked)
+    if blocked:
+        slots = [_free_time_before(model, slot, blocked, f"{name}_{i}") for i, slot in enumerate(slots)]
     gaps = [later - earlier for earlier, later in zip(slots, slots[1:])]
-    gaps.append(slots[0] + WEEK_SLOTS - slots[-1])  # wrap around to next week
+    gaps.append(slots[0] + week - slots[-1])  # wrap around to next week
 
     squares = []
     for i, gap in enumerate(gaps):
         deviation = model.new_int_var(-WEEK_SLOTS, count * WEEK_SLOTS, f"dev_{name}_{i}")
-        model.add(deviation == count * gap - WEEK_SLOTS)
+        model.add(deviation == count * gap - week)
         square = model.new_int_var(0, (count * WEEK_SLOTS) ** 2, f"sq_{name}_{i}")
         model.add_multiplication_equality(square, [deviation, deviation])
         squares.append(square)
     return sum(squares)
 
 
-def spacing_score(start_minutes: Sequence[int]) -> int:
+def _free_time_before(
+    model: cp_model.CpModel, slot: cp_model.IntVar, blocked: Blocked, name: str
+) -> cp_model.LinearExprT:
+    """The slot with the blocked time before it taken out.
+
+    A session never starts inside a blocked range, so for each range it is
+    either before the range starts or after it ends; `after` says which.
+    """
+    shift = []
+    for j, (start, end) in enumerate(blocked):
+        after = model.new_bool_var(f"after_{name}_{j}")
+        model.add(slot >= end).only_enforce_if(after)
+        model.add(slot < start).only_enforce_if(~after)
+        shift.append((end - start) * after)
+    return slot - sum(shift)
+
+
+def spacing_score(start_minutes: Sequence[int], blocked: Blocked = ()) -> int:
     """The spacing penalty for sessions at these starts (minutes from the
     week start, on the 15-minute grid). Same formula as spacing_penalty."""
-    slots = sorted(m // SLOT_MINUTES for m in start_minutes)
+    def free(slot):
+        return slot - sum(end - start for start, end in blocked if slot >= end)
+
+    slots = sorted(free(m // SLOT_MINUTES) for m in start_minutes)
+    week = WEEK_SLOTS - sum(end - start for start, end in blocked)
     count = len(slots)
-    gaps = [b - a for a, b in zip(slots, slots[1:])] + [slots[0] + WEEK_SLOTS - slots[-1]]
-    return sum((count * gap - WEEK_SLOTS) ** 2 for gap in gaps)
+    gaps = [b - a for a, b in zip(slots, slots[1:])] + [slots[0] + week - slots[-1]]
+    return sum((count * gap - week) ** 2 for gap in gaps)
 
 
 # --- Sleep -----------------------------------------------------------------
