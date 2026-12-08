@@ -99,7 +99,11 @@ The full list, with reasons, is in [known-gaps.md](known-gaps.md). The most impo
 
 ## How to try it
 
-From the repo root, with the virtual environment set up:
+The commands below use the virtual environment's Python directly, so nothing needs activating. With the environment active (`.venv\Scripts\activate` on Windows, `source .venv/bin/activate` on macOS and Linux), plain `python` works in their place.
+
+**Demos and tests**, from the repo root:
+
+Windows:
 
 ```
 .venv\Scripts\python demo\demo_all_scenarios.py    # every reference scenario, two weeks each
@@ -108,6 +112,23 @@ From the repo root, with the virtual environment set up:
 .venv\Scripts\python -m pytest -m "not slow"      # quick subset while developing (about 12 s)
 ```
 
+macOS and Linux:
+
+```
+.venv/bin/python demo/demo_all_scenarios.py
+.venv/bin/python demo/demo_my_schedule.py
+.venv/bin/python -m pytest
+.venv/bin/python -m pytest -m "not slow"
+```
+
 The demos print each solved week, the changes and their causes, and any join problems between weeks. See [demo/](../demo/).
 
-To try the API, start it from the `backend` folder with `..\.venv\Scripts\python -m app.api.main` and open `http://127.0.0.1:8000/docs`. See the [README](../README.md).
+**The API**, from the `backend` folder (one level below the repo root, hence `..`):
+
+```
+..\.venv\Scripts\python -m app.api.main      # Windows
+../.venv/bin/python -m app.api.main          # macOS and Linux
+python -m app.api.main                       # any system, with the environment active
+```
+
+Then open `http://127.0.0.1:8000/docs`. See the [README](../README.md).
