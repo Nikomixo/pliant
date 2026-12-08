@@ -53,8 +53,17 @@ def occurs_on(recurrence: Recurrence, day: date) -> bool:
 
 def occurrence_on(event: FixedEvent, day: date, override: Override | None = None) -> Occurrence:
     """The event's occurrence starting on `day`, with the override's times
-    instead of the rule's if one is given."""
-    timing = override or event
+    instead of the rule's if one is given. An override without an end time
+    keeps the rule's end (a late start moves the start only)."""
+    timing = event
+    if override is not None:
+        # Same rules as the event itself: an end at or before the start is
+        # the next day. model_copy skips validation; check_overrides has
+        # already refused a start equal to the end.
+        timing = event.model_copy(update={
+            "start_time": override.start_time,
+            "end_time": override.end_time or event.end_time,
+        })
     start = datetime.combine(day, timing.start_time)
     return Occurrence(
         event.id, event.title, event.category, start, start + timing.duration,
