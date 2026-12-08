@@ -60,6 +60,15 @@ KNOWN_EXCEPTIONS = {
     ("main", "boundary"),
 }
 
+# The exception list may only shrink. This ceiling holds every exception
+# that existed when the layer rules were introduced; KNOWN_EXCEPTIONS must
+# stay inside it, so a new exception cannot be added by listing it above.
+# When an exception is fixed, remove it here too (the ceiling only goes
+# down). Never add to this set.
+EXCEPTION_CEILING = frozenset({
+    ("main", "boundary"),
+})
+
 
 def module_names() -> list[str]:
     """Every module in app, by its name inside the package (for example
@@ -135,6 +144,11 @@ def test_every_module_has_a_layer():
 @pytest.mark.parametrize("module", module_names())
 def test_imports_follow_the_layer_rules(module):
     assert broken_rules(module) == []
+
+
+def test_the_exception_list_only_shrinks():
+    added = KNOWN_EXCEPTIONS - EXCEPTION_CEILING
+    assert not added, f"new layer exceptions are not allowed; fix the import instead: {sorted(added)}"
 
 
 def test_known_exceptions_still_exist():

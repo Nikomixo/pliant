@@ -54,7 +54,7 @@ All modules are in `backend/app/` today (flat; see "Proposed refactor" below).
 
 ## Current exceptions
 
-Imports that break the rules today. They are listed in the test as known exceptions, so they are allowed but cannot grow silently: the test also fails if one of them is fixed and still listed.
+Imports that break the rules today. They are listed in the test as known exceptions, so they are allowed, and **the list can only shrink**: the test holds a fixed ceiling (the exceptions that existed when the rules were introduced), fails if the list contains anything outside it, and fails if a listed exception has been fixed but is still listed. When one is fixed, it is removed from both the list and the ceiling. Nothing is ever added to the ceiling.
 
 | Import | Why it breaks the rule | Planned fix |
 |---|---|---|
