@@ -3,30 +3,39 @@
 Every event becomes an interval in one CP-SAT model:
 - fixed events (work, commute, appointments) have a start with a single
   allowed value
-- session goals (exercise) have starts the solver chooses on a 15-minute grid
+- soft goals (exercise, sleep) have starts the solver chooses on a 15-minute
+  grid (see goals.py)
 
 One no-overlap constraint keeps all of them apart. Event times are read back
 from the solver, so the solver output is the only source of truth for the
 calendar.
+
+Soft goals are optimized one at a time, most important first (see
+priority.py). After each pass its result is locked in as a constraint, so a
+less important goal can never make a more important one worse.
 """
 
+import time as clock
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from itertools import combinations
 
 from ortools.sat.python import cp_model
 
-from app.recurrence import (
-    DAYS_PER_WEEK,
-    MINUTES_PER_DAY,
-    Occurrence,
-    expand_week,
-    from_minutes,
-    to_minutes,
+from app.config import TIME_LIMIT_SECONDS
+from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
+    WEEK_MINUTES,
+    GoalParts,
+    Placement,
+    add_session_goal,
+    add_sleep,
+    add_sleep_rhythm,
+    spacing_score,
 )
+from app.priority import is_must, rank_goals
+from app.recurrence import Occurrence, expand_week, from_minutes, to_minutes
 from app.schema import (
-    SLOT_MINUTES,
     Conflict,
     EventCategory,
     Facts,
@@ -35,38 +44,28 @@ from app.schema import (
     ScheduledEvent,
     ScheduleResult,
     SessionGoal,
+    SleepRhythmRule,
+    SleepRule,
+    SoftGoal,
     UnmetGoal,
 )
 
-WEEK_MINUTES = DAYS_PER_WEEK * MINUTES_PER_DAY
-WEEK_SLOTS = WEEK_MINUTES // SLOT_MINUTES
 
-# Stop searching after this long. If a schedule was found but not proven
-# best, the result is "feasible" instead of "optimal".
-TIME_LIMIT_SECONDS = 10.0
-
-STATUS_NAMES = {
-    cp_model.OPTIMAL: "optimal",
-    cp_model.FEASIBLE: "feasible",
-    cp_model.INFEASIBLE: "infeasible",
-}
+@dataclass
+class BuiltModel:
+    model: cp_model.CpModel
+    placements: list[Placement]
+    penalties: dict[str, cp_model.LinearExprT]  # goal id -> its penalty
 
 
-@dataclass(frozen=True)
-class Placement:
-    """An event in the model, waiting for the solver to fix its start."""
-
-    rule_id: str
-    title: str
-    category: EventCategory
-    start_minutes: cp_model.LinearExprT  # minutes from the week start
-    duration_minutes: int
+# (placement, start minutes, duration minutes) for every event
+Snapshot = list[tuple[Placement, int, int]]
 
 
 def solve_week(rules: Sequence[Rule], week_start: date, facts: Facts) -> ScheduleResult:
     """Schedule every rule for the week starting Monday `week_start`."""
     fixed = [r for r in rules if isinstance(r, FixedEvent)]
-    goals = [r for r in rules if isinstance(r, SessionGoal)]
+    goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent)])
     missing = find_missing_facts(fixed, facts)
 
     occurrences = expand_week(fixed, week_start, facts.commute_minutes or 0)
@@ -77,52 +76,44 @@ def solve_week(rules: Sequence[Rule], week_start: date, facts: Facts) -> Schedul
     conflicts = find_conflicts(occurrences)
     if conflicts:
         return ScheduleResult(
-            status="infeasible", conflicts=tuple(conflicts), missing_facts=missing
+            status="infeasible", conflicts=tuple(conflicts),
+            unmet=tuple(unmet), missing_facts=missing,
         )
 
-    model = cp_model.CpModel()
-    placements, intervals = add_fixed_events(model, occurrences, week_start)
-    penalties = []
-    for goal in goals:
-        goal_placements, goal_intervals, penalty = add_session_goal(model, goal)
-        placements += goal_placements
-        intervals += goal_intervals
-        penalties.append(penalty)
-    model.add_no_overlap(intervals)
-    if penalties:
-        model.minimize(sum(penalties))
+    deadline = clock.monotonic() + TIME_LIMIT_SECONDS
+    built = build_model(occurrences, week_start, goals)
+    snapshot, all_optimal = run_ranked_passes(built, goals, deadline)
+    if snapshot is None:
+        unmet += explain_unmet(occurrences, week_start, goals)
+        return ScheduleResult(status="infeasible", unmet=tuple(unmet), missing_facts=missing)
 
-    solver = make_solver()
-    status = solver.solve(model)
-    if status == cp_model.INFEASIBLE:
-        # The fixed events were checked above and fit together, so the
-        # session goals are what cannot be met. With several goals this
-        # names all of them; scenario 7 will narrow it down.
-        return ScheduleResult(
-            status="infeasible",
-            unmet=tuple(
-                UnmetGoal(
-                    rule_id=g.id,
-                    reason=(
-                        f"{g.min_sessions_per_week} sessions of {g.session_minutes} "
-                        "minutes do not fit around the fixed events this week"
-                    ),
-                )
-                for g in goals
-            ),
-            missing_facts=missing,
-        )
-    if status not in STATUS_NAMES:
-        # UNKNOWN: the time limit ran out before any schedule was found.
-        raise RuntimeError(f"CP-SAT returned {solver.status_name(status)}")
-
-    events = sorted(
-        (read_event(p, solver, week_start) for p in placements),
-        key=lambda e: (e.start, e.rule_id),
-    )
+    events = read_events(snapshot, week_start)
     return ScheduleResult(
-        status=STATUS_NAMES[status], events=tuple(events), missing_facts=missing
+        status="optimal" if all_optimal else "feasible",
+        events=tuple(events),
+        unmet=tuple(unmet),
+        missing_facts=missing,
     )
+
+
+# --- Checking the rules ------------------------------------------------------
+
+def usable_goals(goals: list[SoftGoal]) -> tuple[list[SoftGoal], list[UnmetGoal]]:
+    """Goals the solver can act on, and the ones it cannot, with reasons."""
+    sleep_rules = [g for g in goals if isinstance(g, SleepRule)]
+    rhythm_rules = [g for g in goals if isinstance(g, SleepRhythmRule)]
+    if len(sleep_rules) > 1 or len(rhythm_rules) > 1:
+        # Storage should never let this happen, so it is an error, not a report.
+        raise ValueError("at most one sleep rule and one sleep rhythm rule are allowed")
+
+    unmet = []
+    if rhythm_rules and not sleep_rules:
+        unmet.append(UnmetGoal(
+            rule_id=rhythm_rules[0].id,
+            reason="a steady sleep rhythm needs a sleep rule, and there is none",
+        ))
+        goals = [g for g in goals if not isinstance(g, SleepRhythmRule)]
+    return goals, unmet
 
 
 def find_missing_facts(fixed: list[FixedEvent], facts: Facts) -> tuple[str, ...]:
@@ -152,6 +143,42 @@ def find_conflicts(occurrences: list[Occurrence]) -> list[Conflict]:
     return conflicts
 
 
+# --- Building the model ------------------------------------------------------
+
+def build_model(
+    occurrences: list[Occurrence], week_start: date, goals: list[SoftGoal]
+) -> BuiltModel:
+    """Fixed events, every goal's events, one no-overlap, and `must` goals
+    turned into hard constraints."""
+    model = cp_model.CpModel()
+    placements, intervals = add_fixed_events(model, occurrences, week_start)
+    penalties = {}
+
+    parts: dict[str, GoalParts] = {}
+    sleep_parts = None
+    for goal in goals:
+        if isinstance(goal, SessionGoal):
+            parts[goal.id] = add_session_goal(model, goal)
+        elif isinstance(goal, SleepRule):
+            parts[goal.id] = sleep_parts = add_sleep(model, goal)
+    for goal in goals:
+        if isinstance(goal, SleepRhythmRule):
+            parts[goal.id] = add_sleep_rhythm(model, goal, sleep_parts)
+
+    for goal in goals:
+        placements += parts[goal.id].placements
+        intervals += parts[goal.id].intervals
+        penalties[goal.id] = parts[goal.id].penalty
+        # `must` on sleep length or rhythm: the soft part becomes hard.
+        # `must` on a session goal changes nothing here: its count is
+        # already hard, and spacing cannot be (it is just ranked first).
+        if is_must(goal) and not isinstance(goal, SessionGoal):
+            model.add(parts[goal.id].penalty == 0)
+
+    model.add_no_overlap(intervals)
+    return BuiltModel(model, placements, penalties)
+
+
 def add_fixed_events(
     model: cp_model.CpModel, occurrences: list[Occurrence], week_start: date
 ) -> tuple[list[Placement], list[cp_model.IntervalVar]]:
@@ -172,76 +199,54 @@ def add_fixed_events(
     return placements, intervals
 
 
-def add_session_goal(
-    model: cp_model.CpModel, goal: SessionGoal
-) -> tuple[list[Placement], list[cp_model.IntervalVar], cp_model.LinearExprT]:
-    """Movable sessions for one goal, and that goal's spacing penalty."""
-    count = goal.min_sessions_per_week
-    size_slots = goal.session_minutes // SLOT_MINUTES
+# --- Solving in ranked passes -------------------------------------------------
 
-    # Each session starts on a 15-minute slot and must end inside the week.
-    slots = [
-        model.new_int_var(0, WEEK_SLOTS - size_slots, f"slot_{goal.id}_{i}")
-        for i in range(count)
-    ]
+def run_ranked_passes(
+    built: BuiltModel, goals: list[SoftGoal], deadline: float
+) -> tuple[Snapshot | None, bool]:
+    """Minimize each goal's penalty in ranked order, locking each in.
 
-    # Sessions are interchangeable, so fix their order: session i ends before
-    # session i+1 starts. Without this the solver would explore the same
-    # schedule once for every ordering of the sessions.
-    for earlier, later in zip(slots, slots[1:]):
-        model.add(earlier + size_slots <= later)
-
-    placements, intervals = [], []
-    for i, slot in enumerate(slots):
-        start = slot * SLOT_MINUTES
-        intervals.append(
-            model.new_fixed_size_interval_var(start, goal.session_minutes, f"interval_{goal.id}_{i}")
-        )
-        placements.append(Placement(goal.id, goal.title, goal.category, start, goal.session_minutes))
-
-    return placements, intervals, spacing_penalty(model, slots, goal.id)
-
-
-def spacing_penalty(
-    model: cp_model.CpModel, slots: list[cp_model.IntVar], name: str
-) -> cp_model.LinearExprT:
-    """How unevenly the sessions are spread over the week (0 = perfectly even).
-
-    Gaps are measured start to start, and the week is treated as a loop: the
-    last gap runs from the last session to the first session of next week.
-    The gaps always add up to one week, so the ideal gap is week / count.
-
-    Penalty = sum over gaps of (count * gap - week)^2. That is
-    count^2 * (gap - ideal)^2, scaled by count so it stays an integer.
-    Squaring means one very long gap costs more than several slightly-off ones.
-    See spacing_score below for the same formula on plain numbers.
+    Returns the final schedule (None if the hard rules cannot all hold) and
+    whether every pass was proven optimal. All passes share one deadline.
     """
-    count = len(slots)
-    gaps = [later - earlier for earlier, later in zip(slots, slots[1:])]
-    gaps.append(slots[0] + WEEK_SLOTS - slots[-1])  # wrap around to next week
+    model = built.model
+    passes = [built.penalties[g.id] for g in rank_goals(goals)] or [None]
+    snapshot, all_optimal = None, True
 
-    squares = []
-    for i, gap in enumerate(gaps):
-        deviation = model.new_int_var(-WEEK_SLOTS, count * WEEK_SLOTS, f"dev_{name}_{i}")
-        model.add(deviation == count * gap - WEEK_SLOTS)
-        square = model.new_int_var(0, (count * WEEK_SLOTS) ** 2, f"sq_{name}_{i}")
-        model.add_multiplication_equality(square, [deviation, deviation])
-        squares.append(square)
-    return sum(squares)
+    for penalty in passes:
+        remaining = deadline - clock.monotonic()
+        if remaining <= 0 and snapshot is not None:
+            all_optimal = False  # out of time: keep what we have
+            break
+        if penalty is not None:
+            model.minimize(penalty)
+
+        solver = make_solver(max(remaining, 0.1))
+        status = solver.solve(model)
+        if status == cp_model.INFEASIBLE:
+            # Only the first pass can be infeasible: later passes start from
+            # a schedule that already meets every lock.
+            return None, False
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            if snapshot is None:
+                raise RuntimeError(f"CP-SAT found no schedule in time ({solver.status_name(status)})")
+            all_optimal = False
+            break
+
+        all_optimal &= status == cp_model.OPTIMAL
+        snapshot = take_snapshot(solver, built.placements)
+        if penalty is not None:
+            # Lock in: later passes may not make this goal any worse. If the
+            # pass ran out of time, its best value so far is what gets locked.
+            model.add(penalty <= round(solver.objective_value))
+        start_from(model, solver)
+
+    return snapshot, all_optimal
 
 
-def spacing_score(start_minutes: Sequence[int]) -> int:
-    """The spacing penalty for sessions at these starts (minutes from the
-    week start, on the 15-minute grid). Same formula as spacing_penalty."""
-    slots = sorted(m // SLOT_MINUTES for m in start_minutes)
-    count = len(slots)
-    gaps = [b - a for a, b in zip(slots, slots[1:])] + [slots[0] + WEEK_SLOTS - slots[-1]]
-    return sum((count * gap - WEEK_SLOTS) ** 2 for gap in gaps)
-
-
-def make_solver() -> cp_model.CpSolver:
+def make_solver(max_seconds: float) -> cp_model.CpSolver:
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = TIME_LIMIT_SECONDS
+    solver.parameters.max_time_in_seconds = max_seconds
     # Many schedules can be equally good. One worker and a fixed seed make
     # CP-SAT pick the same one every time, so tests and users see stable
     # results for the same input.
@@ -250,13 +255,93 @@ def make_solver() -> cp_model.CpSolver:
     return solver
 
 
-def read_event(p: Placement, solver: cp_model.CpSolver, week_start: date) -> ScheduledEvent:
-    """Turn a solved start time back into a calendar event."""
-    start = from_minutes(solver.value(p.start_minutes), week_start)
-    return ScheduledEvent(
-        rule_id=p.rule_id,
-        title=p.title,
-        category=p.category,
-        start=start,
-        end=start + timedelta(minutes=p.duration_minutes),
-    )
+def start_from(model: cp_model.CpModel, solver: cp_model.CpSolver) -> None:
+    """Give the next pass this pass's schedule as a starting point. It meets
+    every lock, so the next pass always has a valid schedule to improve on."""
+    model.clear_hints()
+    for i in range(len(model.proto.variables)):
+        var = model.get_int_var_from_proto_index(i)
+        model.add_hint(var, solver.value(var))
+
+
+def take_snapshot(solver: cp_model.CpSolver, placements: list[Placement]) -> Snapshot:
+    return [
+        (p, solver.value(p.start_minutes), solver.value(p.duration_minutes))
+        for p in placements
+    ]
+
+
+# --- Explaining what cannot be met --------------------------------------------
+
+def explain_unmet(
+    occurrences: list[Occurrence], week_start: date, goals: list[SoftGoal]
+) -> list[UnmetGoal]:
+    """Why the hard parts of the goals cannot all hold.
+
+    Only goals with a hard part can make the schedule impossible: session
+    counts, the sleep minimum (or target, if `must`), and the rhythm if
+    `must`. Each is tried alone with the fixed events. A goal that fails
+    alone is reported with its own reason. If every goal fits alone, they
+    only fail together: all are reported, so the user can say which one wins.
+    """
+    # Rhythm last: it is only checked once sleep itself is known to fit.
+    hard = [g for g in goals if not isinstance(g, SleepRhythmRule)]
+    hard += [g for g in goals if isinstance(g, SleepRhythmRule) and is_must(g)]
+    sleep_rules = [g for g in goals if isinstance(g, SleepRule)]
+
+    alone_fails = []
+    for goal in hard:
+        if isinstance(goal, SleepRhythmRule):
+            if any(f.rule_id in {s.id for s in sleep_rules} for f in alone_fails):
+                continue  # sleep itself does not fit; that is the reason to report
+            needed = [goal, *sleep_rules]
+        else:
+            needed = [goal]
+        if not fits(occurrences, week_start, needed):
+            alone_fails.append(UnmetGoal(rule_id=goal.id, reason=alone_reason(goal)))
+    if alone_fails:
+        return alone_fails
+
+    names = ", ".join(g.id for g in hard)
+    return [
+        UnmetGoal(
+            rule_id=g.id,
+            reason=f"fits alone, but these goals cannot all fit together: {names}",
+        )
+        for g in hard
+    ]
+
+
+def fits(occurrences: list[Occurrence], week_start: date, goals: list[SoftGoal]) -> bool:
+    built = build_model(occurrences, week_start, goals)
+    status = make_solver(2.0).solve(built.model)
+    return status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+
+
+def alone_reason(goal: SoftGoal) -> str:
+    if isinstance(goal, SessionGoal):
+        return (
+            f"{goal.min_sessions_per_week} sessions of {goal.session_minutes} "
+            "minutes do not fit around the fixed events this week"
+        )
+    if isinstance(goal, SleepRule):
+        hours = (goal.target_minutes if is_must(goal) else goal.min_minutes) / 60
+        return f"there is no room for {hours:g} hours of sleep every day around the fixed events"
+    return "sleep cannot start at the same time every day around the fixed events"
+
+
+# --- Reading the schedule ---------------------------------------------------
+
+def read_events(snapshot: Snapshot, week_start: date) -> list[ScheduledEvent]:
+    """Calendar events for everything that overlaps the week, sorted."""
+    week_begin = datetime.combine(week_start, datetime.min.time())
+    events = []
+    for p, start_min, duration in snapshot:
+        start = from_minutes(start_min, week_start)
+        end = start + timedelta(minutes=duration)
+        if end <= week_begin:
+            continue  # e.g. the wrapped copy of a sleep that ended by Sunday midnight
+        events.append(ScheduledEvent(
+            rule_id=p.rule_id, title=p.title, category=p.category, start=start, end=end,
+        ))
+    return sorted(events, key=lambda e: (e.start, e.rule_id))
