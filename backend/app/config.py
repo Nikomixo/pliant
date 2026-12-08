@@ -2,7 +2,7 @@
 by the LLM. See "Goal priority" in CLAUDE.md.
 """
 
-from app.schema import GoalCategory, Importance
+from app.schema import EventCategory, GoalCategory, Importance, Pausability
 
 # Tie-break order between soft goals of equal importance, most important
 # first. With no importances given, goals are optimized in this order.
@@ -45,4 +45,19 @@ MOVE_COST: dict[GoalCategory, int | None] = {
     # lower rate (3 or 8 hours) lets one forced move set off several
     # "re-balancing" moves of unrelated sessions.
     GoalCategory.EXERCISE_SPACING: 294912,
+}
+
+# Whether rules of each category may be paused for a date range (for example
+# while out of town). A fixed event or session goal may override this for
+# itself, except that a `never` category stays never. Sleep and rhythm rules
+# are always never. See docs/milestone-6-plan.md.
+DEFAULT_PAUSABILITY: dict[EventCategory, Pausability] = {
+    EventCategory.WORK: Pausability.PAUSABLE,
+    EventCategory.APPOINTMENT: Pausability.PAUSABLE,
+    EventCategory.EXERCISE: Pausability.PAUSABLE,
+    EventCategory.COMMUTE: Pausability.PAUSABLE,
+    # Essential: paused only after the user explicitly confirms.
+    EventCategory.MEDICATION: Pausability.PROTECTED,
+    # You still sleep while away.
+    EventCategory.SLEEP: Pausability.NEVER,
 }
