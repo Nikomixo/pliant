@@ -2,8 +2,8 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from app.recurrence import expand_week, from_minutes, to_minutes
-from app.schema import EventCategory, FixedEvent, Override, Pause, Recurrence, Weekday
+from app.core.recurrence import expand_week, from_minutes, to_minutes
+from app.core.schema import EventCategory, FixedEvent, Override, Pause, Recurrence, Weekday
 from conftest import ANCHOR_WEEK, THIS_SATURDAY
 
 

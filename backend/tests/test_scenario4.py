@@ -13,8 +13,8 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.changes import REBALANCED
-from app.recurrence import to_minutes
-from app.schema import (
+from app.core.recurrence import to_minutes
+from app.core.schema import (
     EventCategory,
     Facts,
     FixedEvent,

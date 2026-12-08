@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 import app.solver
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     Facts,
     FixedEvent,

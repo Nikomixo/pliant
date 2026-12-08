@@ -3,8 +3,8 @@
 from datetime import date, datetime
 
 from app.goals import DAY_SLOTS
-from app.recurrence import Occurrence
-from app.schema import EventCategory, Importance, SessionGoal, SleepRule
+from app.core.recurrence import Occurrence
+from app.core.schema import EventCategory, Importance, SessionGoal, SleepRule
 from app.shortfall import count_reason, largest_first, time_taken
 
 WEEK = date(2026, 12, 21)

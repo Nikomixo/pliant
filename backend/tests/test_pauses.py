@@ -12,7 +12,7 @@ from app.pauses import (
     paused_reports,
     scaled_count,
 )
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     FixedEvent,
     Override,

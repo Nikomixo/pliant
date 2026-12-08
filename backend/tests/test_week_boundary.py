@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.boundary import check_consecutive_weeks
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     Facts,
     FixedEvent,

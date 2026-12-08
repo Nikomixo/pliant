@@ -57,7 +57,7 @@ from app.buffers import (
     schedule_spans,
 )
 from app.changes import compare_schedules
-from app.config import MOVE_COST, TIME_LIMIT_SECONDS
+from app.core.config import MOVE_COST, TIME_LIMIT_SECONDS
 from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     DAY_SLOTS,
     WEEK_MINUTES,
@@ -77,7 +77,7 @@ from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
 from app.pauses import check_pauses, paused_days, paused_reports, scaled_count
 from app.priority import is_must, rank_goals
 from app.shortfall import count_reason, largest_first, sleep_reason, time_taken
-from app.recurrence import (
+from app.core.recurrence import (
     DAYS_PER_WEEK,
     Occurrence,
     expand_next_monday,
@@ -87,7 +87,7 @@ from app.recurrence import (
     owner_rule_id,
     to_minutes,
 )
-from app.schema import (
+from app.core.schema import (
     Buffer,
     Conflict,
     EventCategory,

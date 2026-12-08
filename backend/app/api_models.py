@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime
 
-from app.schema import Conflict, Facts, Rule, ScheduleResult, UnmetGoal
+from app.core.schema import Conflict, Facts, Rule, ScheduleResult, UnmetGoal
 
 
 # --- Error codes --------------------------------------------------------------

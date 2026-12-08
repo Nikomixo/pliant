@@ -25,10 +25,10 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from app.boundary import check_consecutive_weeks
-from app.config import MAX_PLANNED_WEEKS
+from app.core.config import MAX_PLANNED_WEEKS
 from app.pauses import check_pauses
-from app.recurrence import DAYS_PER_WEEK
-from app.schema import Conflict, Facts, JoinProblem, Rule, ScheduleResult, UnmetGoal
+from app.core.recurrence import DAYS_PER_WEEK
+from app.core.schema import Conflict, Facts, JoinProblem, Rule, ScheduleResult, UnmetGoal
 from app.solver import check_buffers, check_overrides, solve_week
 from app.storage import RULE, Store
 

@@ -10,7 +10,7 @@ from datetime import date, time
 
 import pytest
 
-from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
+from app.core.schema import EventCategory, FixedEvent, Recurrence, Weekday
 
 THIS_SATURDAY = date(2026, 12, 12)
 ANCHOR_WEEK = date(2026, 12, 7)  # Monday of the week containing THIS_SATURDAY

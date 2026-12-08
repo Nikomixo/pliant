@@ -14,7 +14,7 @@ from app.goals import (
     allowed_starts,
     spacing_score,
 )
-from app.schema import SLOT_MINUTES, Importance, SessionGoal, SleepRhythmRule, SleepRule
+from app.core.schema import SLOT_MINUTES, Importance, SessionGoal, SleepRhythmRule, SleepRule
 
 DAY = DAY_SLOTS * SLOT_MINUTES  # one day in minutes
 THU_TO_SUN = [(3 * DAY_SLOTS, WEEK_SLOTS)]  # blocked slots

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app.boundary import check_consecutive_weeks
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     PausedRule,
     ScheduledEvent,

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from app.schema import EventCategory, FixedEvent, Override, Pause, Recurrence, Weekday
+from app.core.schema import EventCategory, FixedEvent, Override, Pause, Recurrence, Weekday
 
 MINUTES_PER_DAY = 24 * 60
 DAYS_PER_WEEK = 7

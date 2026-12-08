@@ -12,8 +12,8 @@ from datetime import datetime, time, timedelta
 
 import pytest
 
-from app.recurrence import to_minutes
-from app.schema import (
+from app.core.recurrence import to_minutes
+from app.core.schema import (
     SLOT_MINUTES,
     EventCategory,
     Facts,

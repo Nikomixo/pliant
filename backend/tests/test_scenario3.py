@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 import app.solver
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     Facts,
     FixedEvent,
@@ -23,7 +23,7 @@ from app.schema import (
     Weekday,
 )
 from app.solver import solve_week, spacing_score
-from app.recurrence import to_minutes
+from app.core.recurrence import to_minutes
 from conftest import ANCHOR_WEEK
 
 SOLVED = {"optimal", "feasible"}

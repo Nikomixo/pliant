@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 import app.main as api
 from app.api_models import ERROR_STATUS, ErrorCode
-from app.schema import Override, SessionGoal
+from app.core.schema import Override, SessionGoal
 from app.storage import Store
 from test_planner import COMMUTE, DOCTOR, FIRST, SECOND, TODAY, base_rules, one_off
 

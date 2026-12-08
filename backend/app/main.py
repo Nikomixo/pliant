@@ -56,7 +56,7 @@ from app.planner import (
     plan_week,
     prepare_change,
 )
-from app.schema import Facts, JoinProblem, Rule
+from app.core.schema import Facts, JoinProblem, Rule
 from app.storage import SCHEMA_VERSION, Store, database_path
 
 # Settings come from the environment; .env (repo root) fills in what is unset.

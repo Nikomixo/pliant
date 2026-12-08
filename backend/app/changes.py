@@ -26,8 +26,8 @@ from collections.abc import Collection, Sequence
 from datetime import date, datetime, time, timedelta
 
 from app.pauses import pause_covering, week_days
-from app.recurrence import COMMUTE_SUFFIX, owner_rule_id
-from app.schema import Change, Pause, ScheduledEvent, UnmetGoal
+from app.core.recurrence import COMMUTE_SUFFIX, owner_rule_id
+from app.core.schema import Change, Pause, ScheduledEvent, UnmetGoal
 
 REBALANCED = "moved to re-balance the week"
 

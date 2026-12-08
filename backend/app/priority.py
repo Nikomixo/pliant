@@ -5,8 +5,8 @@ category order in config.py, then by id so the order never depends on how
 the rules happen to be listed.
 """
 
-from app.config import CATEGORY_ORDER, DEFAULT_IMPORTANCE
-from app.schema import Importance, SoftGoal
+from app.core.config import CATEGORY_ORDER, DEFAULT_IMPORTANCE
+from app.core.schema import Importance, SoftGoal
 
 IMPORTANCE_ORDER: tuple[Importance, ...] = tuple(Importance)  # must first
 

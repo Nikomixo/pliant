@@ -1,8 +1,9 @@
 """Layer rules: which module may import which (docs/design/architecture.md).
 
 Every module in backend/app is read with `ast` (nothing is imported or run)
-and its imports are checked against the layer it belongs to. A new module
-must be given a layer here and in the architecture document.
+and its imports are checked against the layer it belongs to. A module's
+layer is its folder (app/core/schema.py is in core); modules not moved into
+a layer folder yet are listed in LAYER_OF. See the architecture document.
 """
 
 import ast
@@ -12,10 +13,11 @@ import pytest
 
 APP = Path(__file__).resolve().parent.parent / "app"
 
+# One folder per layer: app/core, app/solver, app/store, app/api, app/llm.
+LAYER_FOLDERS = {"core", "solver", "store", "api", "llm"}
+
+# Modules still directly in app/, not yet moved into their layer's folder.
 LAYER_OF = {
-    "schema": "core",
-    "config": "core",
-    "recurrence": "core",
     "goals": "solver",
     "buffers": "solver",
     "priority": "solver",
@@ -78,8 +80,13 @@ def module_names() -> list[str]:
 
 
 def layer_of(module: str) -> str | None:
-    if module == "llm" or module.startswith(("llm.", "llm_")):
+    """The layer of a module: its folder ("core.schema" is in core), or its
+    entry in LAYER_OF for a module still directly in app/."""
+    folder = module.split(".")[0]
+    if module.startswith("llm_"):
         return "llm"
+    if folder in LAYER_FOLDERS and ("." in module or module not in LAYER_OF):
+        return folder
     return LAYER_OF.get(module)
 
 
@@ -98,8 +105,9 @@ def imports_of(module: str) -> tuple[set[str], set[str]]:
             # from the importing module's package; level 1 is that package.
             base = ["app", *package[: len(package) - (node.level - 1)]] if node.level else []
             source = ".".join(base + ([node.module] if node.module else []))
-            if source == "app" or node.module is None:
-                # "from app import planner": the names are the modules.
+            if source == "app" or node.module is None or is_package(source):
+                # "from app import planner", "from app.store import planner":
+                # the names are the modules.
                 names = [f"{source}.{alias.name}" for alias in node.names]
             else:
                 names = [source]
@@ -112,6 +120,12 @@ def imports_of(module: str) -> tuple[set[str], set[str]]:
                 external.add(name.split(".")[0])
     internal.discard("")
     return internal, external
+
+
+def is_package(dotted: str) -> bool:
+    """Whether "app.x.y" is a folder (a package) rather than a module."""
+    parts = dotted.split(".")[1:]
+    return bool(parts) and APP.joinpath(*parts).is_dir()
 
 
 def broken_rules(module: str) -> list[str]:
@@ -173,7 +187,7 @@ def write(folder: Path, name: str, source: str) -> None:
     ("llm_chat", "from app.solver import solve_week\n", "llm_chat (llm) imports solver (solver)"),
     ("llm.prompts", "from app import planner\n", "llm.prompts (llm) imports planner (store)"),
     ("llm_chat", "import ortools\n", "only the solver layer"),
-    ("schema", "from app.storage import Store\n", "schema (core) imports storage (store)"),
+    ("core.schema", "from app.storage import Store\n", "core.schema (core) imports storage (store)"),
     ("main", "from app.goals import x\n", "main (api) imports goals (solver)"),
     ("goals", "from fastapi import FastAPI\n", "only the api layer"),
 ])
@@ -184,7 +198,7 @@ def test_a_forbidden_import_is_caught(fake_app, module, source, expected):
 
 
 @pytest.mark.parametrize("module, source", [
-    ("llm_chat", "from app.api_models import ChangeRequest\nfrom app.schema import Rule\nimport anthropic\n"),
+    ("llm_chat", "from app.api_models import ChangeRequest\nfrom app.core.schema import Rule\nimport anthropic\n"),
     ("planner", "from app.solver import solve_week\nfrom app.storage import Store\n"),
     ("main", "from app.planner import plan_week\n"),
 ])

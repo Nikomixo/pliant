@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 from datetime import date, datetime, time, timedelta
 
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     Facts,
     FixedEvent,

@@ -32,13 +32,13 @@ Notes on the rules:
 
 ## Module map
 
-All modules are in `backend/app/` today (flat; see "Proposed refactor" below).
+Paths are relative to `backend/app/`. Each layer's modules are moving into its own folder (see "Proposed refactor" below); modules not moved yet are still directly in `backend/app/`.
 
 | Module | Layer | What it does |
 |---|---|---|
-| `schema.py` | core | Pydantic models for every rule kind (`FixedEvent`, `Override`, `Pause`, `SessionGoal`, `SleepRule`, `SleepRhythmRule`, `Buffer`), the `Rule` union, `Facts`, and the result models (`ScheduledEvent`, `Conflict`, `UnmetGoal`, `Change`, `ScheduleResult`, and `JoinProblem` for weeks that do not join). Everything the LLM proposes is validated against these. |
-| `config.py` | core | Fixed solver settings: goal category order, default importance, move costs, pausability defaults, time limit, `MAX_PLANNED_WEEKS`. Never chosen by the LLM. |
-| `recurrence.py` | core | The time model: minutes from the week start, expanding recurring rules (anchors, intervals, overnight events) into a week's occurrences, commute blocks, applying overrides and pauses to occurrences. |
+| `core/schema.py` | core | Pydantic models for every rule kind (`FixedEvent`, `Override`, `Pause`, `SessionGoal`, `SleepRule`, `SleepRhythmRule`, `Buffer`), the `Rule` union, `Facts`, and the result models (`ScheduledEvent`, `Conflict`, `UnmetGoal`, `Change`, `ScheduleResult`, and `JoinProblem` for weeks that do not join). Everything the LLM proposes is validated against these. |
+| `core/config.py` | core | Fixed solver settings: goal category order, default importance, move costs, pausability defaults, time limit, `MAX_PLANNED_WEEKS`. Never chosen by the LLM. |
+| `core/recurrence.py` | core | The time model: minutes from the week start, expanding recurring rules (anchors, intervals, overnight events) into a week's occurrences, commute blocks, applying overrides and pauses to occurrences. |
 | `goals.py` | solver | CP-SAT variables and penalties for sleep (length, gap, rhythm) and exercise sessions (count, spacing), including the link to last week. |
 | `buffers.py` | solver | Buffer spans (a shift and its commutes as one event), buffer constraints and the report of unkept buffers. |
 | `priority.py` | solver | Ranks soft goals: importance first, then category order. |

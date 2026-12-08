@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
-from app.recurrence import DAYS_PER_WEEK, MINUTES_PER_DAY
-from app.schema import (
+from app.core.recurrence import DAYS_PER_WEEK, MINUTES_PER_DAY
+from app.core.schema import (
     SLOT_MINUTES,
     EventCategory,
     SessionGoal,

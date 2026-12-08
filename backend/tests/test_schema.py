@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.schema import (
+from app.core.schema import (
     Buffer,
     Change,
     EventCategory,

@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from app.config import MAX_PLANNED_WEEKS
+from app.core.config import MAX_PLANNED_WEEKS
 from app.planner import (
     InvalidChange,
     NotPlannable,
@@ -22,7 +22,7 @@ from app.planner import (
     plan_week,
     prepare_change,
 )
-from app.schema import (
+from app.core.schema import (
     EventCategory,
     Facts,
     FixedEvent,

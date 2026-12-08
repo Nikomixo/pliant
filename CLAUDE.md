@@ -86,9 +86,8 @@ pliant/
   requirements.txt        # app dependencies
   requirements-dev.txt    # plus test-only dependencies (httpx)
   backend/
-    app/                  # flat for now; one folder per layer is planned
-                          # (docs/design/architecture.md has the module map)
-      schema.py config.py recurrence.py            # core
+    app/                  # one folder per layer (docs/design/architecture.md)
+      core/               schema.py config.py recurrence.py
       solver.py goals.py buffers.py priority.py
       pauses.py shortfall.py changes.py boundary.py  # solver
       storage.py planner.py                          # store

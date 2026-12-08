@@ -3,7 +3,7 @@
 from datetime import date, datetime
 
 from app.changes import REBALANCED, compare_schedules
-from app.schema import EventCategory, ScheduledEvent
+from app.core.schema import EventCategory, ScheduledEvent
 
 WEEK = date(2026, 12, 14)
 
@@ -140,7 +140,7 @@ def test_removed_override_is_named_when_a_shift_returns_to_normal():
 
 
 def trip(first_day, last_day, rule_ids=("shift", "exercise")):
-    from app.schema import Pause
+    from app.core.schema import Pause
 
     return Pause(id="trip", rule_ids=set(rule_ids),
                  first_day=date(2026, 12, first_day), last_day=date(2026, 12, last_day))
@@ -195,7 +195,7 @@ def test_a_shift_removed_on_an_unpaused_day_does_not_blame_the_pause():
 
 
 def short_report(conflicts=("shift", "sleep")):
-    from app.schema import UnmetGoal
+    from app.core.schema import UnmetGoal
 
     return UnmetGoal(rule_id="exercise", reason="only 1 of 2 sessions fit: ...",
                      conflicts_with=conflicts, sessions_placed=1)

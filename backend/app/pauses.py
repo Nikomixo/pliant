@@ -11,9 +11,9 @@ import math
 from collections.abc import Sequence
 from datetime import date, timedelta
 
-from app.config import DEFAULT_PAUSABILITY
-from app.recurrence import DAYS_PER_WEEK, occurs_on
-from app.schema import (
+from app.core.config import DEFAULT_PAUSABILITY
+from app.core.recurrence import DAYS_PER_WEEK, occurs_on
+from app.core.schema import (
     EventCategory,
     FixedEvent,
     Override,

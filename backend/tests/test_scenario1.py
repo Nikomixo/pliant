@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, time
 
-from app.schema import EventCategory, Facts, FixedEvent, Recurrence, Weekday
+from app.core.schema import EventCategory, Facts, FixedEvent, Recurrence, Weekday
 from app.solver import solve_week
 from conftest import ANCHOR_WEEK
 

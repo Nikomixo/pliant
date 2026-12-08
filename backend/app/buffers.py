@@ -20,8 +20,8 @@ from datetime import date
 from ortools.sat.python import cp_model
 
 from app.goals import GoalParts, Placement
-from app.recurrence import from_minutes, owner_rule_id
-from app.schema import (
+from app.core.recurrence import from_minutes, owner_rule_id
+from app.core.schema import (
     Buffer,
     EventCategory,
     EventMatch,

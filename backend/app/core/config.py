@@ -2,7 +2,7 @@
 by the LLM. See "Goal priority" in CLAUDE.md.
 """
 
-from app.schema import EventCategory, GoalCategory, Importance, Pausability
+from app.core.schema import EventCategory, GoalCategory, Importance, Pausability
 
 # Tie-break order between soft goals of equal importance, most important
 # first. With no importances given, goals are optimized in this order.

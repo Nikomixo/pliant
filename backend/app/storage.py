@@ -26,7 +26,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from app.schema import Facts, Rule, ScheduleResult
+from app.core.schema import Facts, Rule, ScheduleResult
 
 SCHEMA_VERSION = 1
 
