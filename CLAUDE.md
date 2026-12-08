@@ -30,6 +30,18 @@ Everything the LLM proposes is validated against a schema before it is stored. A
 - Relative timing ("after work", "before my shift") resolves to the actual event and moves when that event moves.
 - Missing information (for example commute time) is asked for once and then stored as a fact.
 
+## Goal priority
+
+The user decides which soft goals matter most. When they have not said, the solver uses a default.
+
+- **Default order.** The solver's config holds an ordered list of goal categories: sleep length, then sleep rhythm, then exercise spacing. It is written down and the same every time, never chosen by the LLM.
+- **Categories.** The LLM maps each new soft goal to the closest existing category. Each category has a default importance in the config.
+- **Importance.** Goals carry an optional importance field: `must`, `high`, `normal` or `low`. `must` makes the goal a hard rule; the others are soft.
+- **Ranking.** The solver ranks soft goals by importance first and breaks ties by category order.
+- **Fixed days and deadlines.** A goal with a fixed day or deadline is a hard window. When it is unclear whether a day or deadline is fixed, the system asks.
+- **Conflicts.** When goals conflict, the system reports it and asks the user which wins, then stores the answer.
+- **Nothing is dropped silently.** A goal that is not met is always reported with a reason.
+
 ## Reference scenarios (use these as tests)
 
 1. Shifts: 7:00 PM to 7:30 AM the next morning on Wed, Thu, Fri, and every other Saturday starting this Saturday.
