@@ -17,7 +17,7 @@ Everything the LLM proposes is validated against a schema before it is stored. A
 - Storage: SQLite to start (rules, facts, schedule versions)
 - LLM: Anthropic API, called only from the backend. The API key lives in `.env` and never in the repo.
 - Frontend (later): React, mobile-first (single narrow column), installable as a PWA
-- Later: Google Calendar sync, voice input
+- Later: voice input
 
 ## Behavior the solver must support
 
