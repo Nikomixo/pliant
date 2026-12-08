@@ -1,8 +1,8 @@
 # Milestone 8: consecutive weeks join up
 
-Status: in progress.
+Status: done (commits `c562f3d` to `6ac27b1`). See "Findings" at the end.
 
-**Problem** (`known-gaps.md`, gap 1): each week is solved as a loop that repeats forever. Monday's early morning holds a copy of this week's own Sunday-night sleep, the 12-36 hour gap between sleeps wraps from Sunday to this Monday, and exercise spacing measures its last gap from Sunday back to this Monday. The week actually planned before is never consulted, so:
+**Problem** (`known-gaps.md`, gap 1 when this plan was written): each week is solved as a loop that repeats forever. Monday's early morning holds a copy of this week's own Sunday-night sleep, the 12-36 hour gap between sleeps wraps from Sunday to this Monday, and exercise spacing measures its last gap from Sunday back to this Monday. The week actually planned before is never consulted, so:
 - **Overlaps at the boundary.** In scenario 7, the week of 2026-12-14 ends with exercise Sun 12:00 PM to Mon 12:00 AM, while the week of 2026-12-21 starts with a (copied) sleep Sun 8:00 PM to Mon 4:00 AM.
 - **Bedtime drift.** In the base schedule the bedtime is 9:00 AM one week and 9:30 AM the next, with nothing causing it.
 - Nothing stops this week's late-Sunday sleep from running into an event early next Monday that only exists next week (a one-off, a biweekly shift).
@@ -82,3 +82,14 @@ No new dependencies. No config changes.
 - Forward re-planning (see 5).
 - Solving more than one week in one model.
 - Daylight saving time (`time-model.md`).
+
+## Findings
+
+1. **Every scenario joins up.** Solving the weeks of 2026-12-14 and 2026-12-21 in order, `check_consecutive_weeks` finds no problems for the base rules or any of scenarios 4 to 7. The base bedtime is 9:00 AM in both weeks; before, the second week picked 9:30 AM (a tie the first week's bedtimes now break).
+2. **The loop copy was taking real time.** In scenario 7's on week, the copied Sunday sleep (Sun 20:00 to Mon 04:00) blocked Monday morning, which was really free: the first week's last session ends at Monday 00:00 and its last sleep at Sunday 12:00. Linked, the week fits 5 sessions instead of 4 and cuts sleep the same way as the week before. This explains `known-gaps.md` gap 13: the remaining difference (6 vs 5 sessions) is the extra Saturday shift.
+3. **The exercise-gap check needed a second condition.** In scenario 7, sessions are packed back to back inside both weeks, so the 12-hour gap across the boundary is under half the ideal (33.6 h) but no worse than the gaps inside. A boundary gap is now flagged only if it is also worse than every gap inside the two weeks.
+4. **Next Monday's events are merged into blocks.** Two of next Monday's events that clash with each other would make one no-overlap constraint infeasible for this week. They only keep this week's events out, so overlapping ones are merged; the clash is left for next week to report.
+5. **Sessions never carry over today.** Sessions must end inside their week, so only sleeps run into the next Monday. `carried_in` handles sessions anyway, in case that changes.
+6. **A `must` rhythm ignores last week.** It only holds this week to one bedtime (`RhythmParts.must_part`). Last week's bedtimes stay in the soft penalty, so a change of shifts between weeks never makes a `must` rhythm infeasible.
+7. **Earlier results are unchanged.** Without `last_week` the week is still a loop, and next Monday's context changed none of the earlier tests' schedules.
+8. **Test time.** The earlier tests take about the same time (31 s including the new goal tests); the two new test files add about 6 s.
