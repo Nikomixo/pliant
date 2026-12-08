@@ -6,7 +6,7 @@ What comes next, in order. Gaps are referred to by their number in [known-gaps.m
 
 - **Architecture doc and import test:** [design/architecture.md](design/architecture.md) and `backend/tests/test_architecture.py`. The layer exception list can only shrink, and is now empty.
 - **Rubric in the repo:** [rubric.md](rubric.md); `capabilities.md` maps each capability to its criteria.
-- **Folder reorganization** (not a milestone): one folder per layer (`app/core`, `app/solver`, `app/store`, `app/api`), as the labeled commits `refactor(layers) 1/5` to `5/5`, merged into `main`. Same tests passing, identical demo output, no behavior change. It exposed gaps 16 to 18.
+- **Folder reorganization** (not a milestone): one folder per layer (`app/core`, `app/solver`, `app/store`, `app/api`), as the labeled commits `refactor(layers) 1/5` to `5/5` (`63b26ff` to `6eba0f0`), merged into `main` by fast-forward (verified: the branch is an ancestor of `main`). Same tests passing, identical demo output, no behavior change. It exposed gaps 16 to 18.
 - **Slow tests marked:** `pytest -m "not slow"` runs a quick subset during development.
 
 ## Next steps
