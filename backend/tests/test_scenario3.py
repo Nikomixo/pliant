@@ -215,10 +215,18 @@ def test_exercise_fits_without_costing_sleep(scenario1_rules, sleep, rhythm, exe
 
 
 def test_goals_that_only_fail_together_are_all_reported(sleep):
+    """Two hard parts that each fit alone but not together are both named.
+
+    Since scenario 7 (milestone 7), a normal session goal would just place
+    fewer sessions, so this test marks the goal `must` to keep checking the
+    report for hard parts that only fail together. The normal-goal version
+    is in test_scenario7.py.
+    """
     # 12 free hours a day: 6 hours of sleep fits, 7 sessions of 6h15 fit,
     # but not both.
     long_sessions = SessionGoal(id="exercise", title="Exercise",
-                                min_sessions_per_week=7, session_minutes=375)
+                                min_sessions_per_week=7, session_minutes=375,
+                                importance=Importance.MUST)
     result = solve_week([busy_every_day(time(0), time(12)), sleep, long_sessions],
                         ANCHOR_WEEK, Facts())
     assert result.status == "infeasible"

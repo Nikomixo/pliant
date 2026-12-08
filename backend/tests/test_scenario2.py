@@ -18,6 +18,7 @@ from app.schema import (
     EventCategory,
     Facts,
     FixedEvent,
+    Importance,
     Recurrence,
     SessionGoal,
     Weekday,
@@ -152,6 +153,13 @@ def test_commute_not_needed_without_work(exercise):
 
 
 def test_goal_that_cannot_fit_is_named(exercise):
+    """A `must` session goal that cannot fit makes the week infeasible.
+
+    Since scenario 7 (milestone 7), a normal session goal places as many
+    sessions as fit instead, so this test marks the goal `must` to keep
+    checking the all-or-nothing case. The normal-goal version is in
+    test_scenario7.py.
+    """
     # Busy 00:00-23:00 every day leaves only one-hour gaps,
     # so two-hour sessions cannot fit anywhere.
     busy = FixedEvent(
@@ -162,7 +170,9 @@ def test_goal_that_cannot_fit_is_named(exercise):
         end_time=time(23, 0),
         recurrence=Recurrence(weekdays=set(Weekday)),
     )
-    long_sessions = exercise.model_copy(update={"session_minutes": 120})
+    long_sessions = exercise.model_copy(
+        update={"session_minutes": 120, "importance": Importance.MUST}
+    )
     result = solve_week([busy, long_sessions], ANCHOR_WEEK, Facts())
     assert result.status == "infeasible"
     assert result.unmet_goals == ("exercise",)
