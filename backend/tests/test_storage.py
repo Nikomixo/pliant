@@ -194,3 +194,27 @@ def test_database_path_comes_from_the_environment(monkeypatch, tmp_path):
     assert database_path() == tmp_path / "x.db"
     monkeypatch.delenv("PLIANT_DB")
     assert database_path().parts[-3:] == ("backend", "data", "pliant.db")
+
+
+# --- Listing revisions and versions ----------------------------------------------
+
+def test_revisions_are_listed_oldest_first(store):
+    add(store, [SleepRhythmRule(id="rhythm")], note="first")
+    add(store, [SleepRule(id="sleep", min_minutes=360, target_minutes=480)], note="second")
+    assert [(r.id, r.made_at, r.note) for r in store.revisions()] == [(1, NOW, "first"), (2, NOW, "second")]
+
+
+def test_version_history_names_each_revision(store):
+    r1 = add(store, [SleepRhythmRule(id="rhythm")], note="first")
+    r2 = add(store, [SleepRule(id="sleep", min_minutes=360, target_minutes=480)], note="second")
+    result = solve_week([], WEEK, Facts())
+    later = datetime(2026, 12, 9, 8)
+    with store.transaction():
+        store.add_schedule(result, r1, NOW)
+        store.add_schedule(result, r2, later)
+    history = store.version_history(WEEK)
+    assert [(h.version, h.revision, h.note, h.solved_at, h.status) for h in history] == [
+        (1, r1, "first", NOW, result.status),
+        (2, r2, "second", later, result.status),
+    ]
+    assert store.version_history(date(2026, 12, 21)) == []

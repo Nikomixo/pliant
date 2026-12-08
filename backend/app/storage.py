@@ -79,6 +79,24 @@ class StoredSchedule:
     result: ScheduleResult
 
 
+@dataclass(frozen=True)
+class Revision:
+    id: int
+    made_at: datetime
+    note: str
+
+
+@dataclass(frozen=True)
+class VersionInfo:
+    """One version of a week, as listed in its history."""
+
+    version: int
+    revision: int
+    note: str  # the note of the revision it was solved from
+    solved_at: datetime
+    status: str
+
+
 def database_path() -> Path:
     """Where the real database lives: PLIANT_DB, or backend/data/pliant.db."""
     return Path(os.environ.get("PLIANT_DB") or DEFAULT_PATH)
@@ -95,8 +113,10 @@ class Store:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         # isolation_level=None: no implicit transactions; `transaction()`
-        # opens and closes them explicitly.
-        self.db = sqlite3.connect(path, isolation_level=None)
+        # opens and closes them explicitly. check_same_thread=False: the API
+        # may open the store on one worker thread and use it on another; one
+        # request still uses it one call at a time.
+        self.db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys = ON")
         self._in_transaction = False
         self._create_tables()
@@ -125,11 +145,16 @@ class Store:
     @contextmanager
     def transaction(self) -> Iterator[None]:
         """Everything written inside is saved together, or not at all if an
-        exception leaves the block."""
+        exception leaves the block.
+
+        BEGIN IMMEDIATE takes the write lock at the start, so two writers
+        (two API requests) never interleave: the second waits, then sees
+        everything the first saved.
+        """
         if self._in_transaction:
             raise RuntimeError("transactions do not nest")
         self._in_transaction = True
-        self.db.execute("BEGIN")
+        self.db.execute("BEGIN IMMEDIATE")
         try:
             yield
         except BaseException:
@@ -149,6 +174,11 @@ class Store:
     def latest_revision(self) -> int | None:
         """The newest revision, or None if nothing was ever stored."""
         return self.db.execute("SELECT MAX(id) FROM revisions").fetchone()[0]
+
+    def revisions(self) -> list[Revision]:
+        """Every revision, oldest first."""
+        rows = self.db.execute("SELECT id, made_at, note FROM revisions ORDER BY id")
+        return [Revision(i, datetime.fromisoformat(t), n) for i, t, n in rows]
 
     def add_revision(self, made_at: datetime, note: str) -> int:
         self._check_writing()
@@ -257,6 +287,16 @@ class Store:
             (week_start.isoformat(),),
         )
         return [v for (v,) in rows]
+
+    def version_history(self, week_start: date) -> list[VersionInfo]:
+        """Every version of a week, oldest first, without the schedules."""
+        rows = self.db.execute(
+            "SELECT s.version, s.revision, r.note, s.solved_at, s.status"
+            " FROM schedules s JOIN revisions r ON r.id = s.revision"
+            " WHERE s.week_start = ? ORDER BY s.version",
+            (week_start.isoformat(),),
+        )
+        return [VersionInfo(v, r, n, datetime.fromisoformat(t), st) for v, r, n, t, st in rows]
 
     def add_schedule(self, result: ScheduleResult, revision: int, solved_at: datetime) -> int:
         """Save a solved week as its next version and return the version number."""
