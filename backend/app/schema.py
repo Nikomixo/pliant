@@ -334,10 +334,17 @@ class Conflict(StrictModel):
 
 class UnmetGoal(StrictModel):
     """A goal the schedule does not meet, and why. Goals are never dropped
-    silently."""
+    silently.
+
+    `conflicts_with` names the rules taking the time the goal needed,
+    largest first (empty when not worked out). `sessions_placed` is how many
+    sessions of a session goal did fit, when some were left out.
+    """
 
     rule_id: str
     reason: str
+    conflicts_with: tuple[str, ...] = ()
+    sessions_placed: int | None = None
 
 
 class Change(StrictModel):

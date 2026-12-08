@@ -309,3 +309,12 @@ def test_sleep_rules_have_no_pausability_field():
         SleepRule(id="sleep", min_minutes=360, target_minutes=480, pausable=Pausability.PAUSABLE)
     with pytest.raises(ValidationError):
         SleepRhythmRule(id="rhythm", pausable=Pausability.PAUSABLE)
+
+
+def test_unmet_goal_conflicts_and_placed_sessions_are_optional():
+    unmet = UnmetGoal(rule_id="exercise", reason="does not fit")
+    assert unmet.conflicts_with == ()
+    assert unmet.sessions_placed is None
+    partial = UnmetGoal(rule_id="exercise", reason="only 3 of 7 fit",
+                        conflicts_with=("sleep", "shift"), sessions_placed=3)
+    assert partial.sessions_placed == 3
