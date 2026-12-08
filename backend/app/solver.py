@@ -13,6 +13,11 @@ calendar.
 Soft goals are optimized one at a time, most important first (see
 priority.py). After each pass its result is locked in as a constraint, so a
 less important goal can never make a more important one worse.
+
+Given the previous schedule for the week, each pass also pays a cost for
+every event it moves (config.MOVE_COST), and a final pass moves as few
+events as possible. The differences are then listed with their causes
+(changes.py).
 """
 
 import time as clock
@@ -23,18 +28,21 @@ from itertools import combinations
 
 from ortools.sat.python import cp_model
 
-from app.config import TIME_LIMIT_SECONDS
+from app.changes import compare_schedules
+from app.config import MOVE_COST, TIME_LIMIT_SECONDS
 from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     WEEK_MINUTES,
     GoalParts,
     Placement,
+    PreviousSlot,
     add_session_goal,
     add_sleep,
     add_sleep_rhythm,
+    count_moves,
     spacing_score,
 )
 from app.priority import is_must, rank_goals
-from app.recurrence import Occurrence, expand_week, from_minutes, to_minutes
+from app.recurrence import Occurrence, expand_week, from_minutes, owner_rule_id, to_minutes
 from app.schema import (
     Conflict,
     EventCategory,
@@ -62,8 +70,20 @@ class BuiltModel:
 Snapshot = list[tuple[Placement, int, int]]
 
 
-def solve_week(rules: Sequence[Rule], week_start: date, facts: Facts) -> ScheduleResult:
-    """Schedule every rule for the week starting Monday `week_start`."""
+def solve_week(
+    rules: Sequence[Rule],
+    week_start: date,
+    facts: Facts,
+    previous: ScheduleResult | None = None,
+) -> ScheduleResult:
+    """Schedule every rule for the week starting Monday `week_start`.
+
+    `previous` is the schedule the user has for this week now, if any.
+    Events are then only moved when it is worth it, and the result lists
+    what changed and why.
+    """
+    check_previous(previous, week_start)
+    rule_ids = {r.id for r in rules}
     fixed = [r for r in rules if isinstance(r, FixedEvent)]
     goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent)])
     missing = find_missing_facts(fixed, facts)
@@ -76,23 +96,33 @@ def solve_week(rules: Sequence[Rule], week_start: date, facts: Facts) -> Schedul
     conflicts = find_conflicts(occurrences)
     if conflicts:
         return ScheduleResult(
-            status="infeasible", conflicts=tuple(conflicts),
+            status="infeasible", week_start=week_start, conflicts=tuple(conflicts),
             unmet=tuple(unmet), missing_facts=missing,
         )
 
     deadline = clock.monotonic() + TIME_LIMIT_SECONDS
     built = build_model(occurrences, week_start, goals)
-    snapshot, all_optimal = run_ranked_passes(built, goals, deadline)
+    moves = None
+    if previous is not None:
+        moves = count_moves(built.model, built.placements, previous_slots(previous, rule_ids))
+    snapshot, all_optimal = run_ranked_passes(built, goals, deadline, moves)
     if snapshot is None:
         unmet += explain_unmet(occurrences, week_start, goals)
-        return ScheduleResult(status="infeasible", unmet=tuple(unmet), missing_facts=missing)
+        return ScheduleResult(
+            status="infeasible", week_start=week_start, unmet=tuple(unmet), missing_facts=missing,
+        )
 
     events = read_events(snapshot, week_start)
+    changes = []
+    if previous is not None:
+        changes = compare_schedules(previous.events, events, week_start, rule_ids)
     return ScheduleResult(
         status="optimal" if all_optimal else "feasible",
+        week_start=week_start,
         events=tuple(events),
         unmet=tuple(unmet),
         missing_facts=missing,
+        changes=tuple(changes),
     )
 
 
@@ -114,6 +144,30 @@ def usable_goals(goals: list[SoftGoal]) -> tuple[list[SoftGoal], list[UnmetGoal]
         ))
         goals = [g for g in goals if not isinstance(g, SleepRhythmRule)]
     return goals, unmet
+
+
+def check_previous(previous: ScheduleResult | None, week_start: date) -> None:
+    """The previous schedule must be for this same week, or the comparison
+    would report nonsense changes."""
+    if previous is not None and previous.week_start != week_start:
+        raise ValueError(
+            f"the previous schedule is for the week of {previous.week_start}, not {week_start}"
+        )
+
+
+def previous_slots(previous: ScheduleResult, rule_ids: set[str]) -> list[PreviousSlot]:
+    """Previous events that moves are counted against, in solver minutes.
+
+    Events of deleted rules are left out (they are reported as removed by
+    compare_schedules). So are events starting before the week: a sleep
+    there is the copy of this week's last sleep, which already counts.
+    """
+    slots = []
+    for e in previous.events:
+        start = to_minutes(e.start, previous.week_start)
+        if owner_rule_id(e.rule_id) in rule_ids and start >= 0:
+            slots.append((e.rule_id, start, to_minutes(e.end, previous.week_start) - start))
+    return slots
 
 
 def find_missing_facts(fixed: list[FixedEvent], facts: Facts) -> tuple[str, ...]:
@@ -201,25 +255,49 @@ def add_fixed_events(
 
 # --- Solving in ranked passes -------------------------------------------------
 
+def plan_passes(
+    built: BuiltModel, goals: list[SoftGoal], moves: cp_model.LinearExprT | None
+) -> list[tuple[cp_model.LinearExprT | None, cp_model.LinearExprT | None]]:
+    """(objective, value to lock in afterwards) for each pass, in order.
+
+    One pass per goal, most important first. With a previous schedule, each
+    goal's objective also charges its exchange rate per moved event, and a
+    last pass moves as few events as possible. Only the goal's own penalty
+    is locked in, never the moves, so a later goal can still move an event
+    if it gains more than its own rate.
+    """
+    passes = []
+    for goal in rank_goals(goals):
+        penalty = built.penalties[goal.id]
+        rate = MOVE_COST[goal.goal_category]
+        objective = penalty if moves is None or rate is None else penalty + rate * moves
+        passes.append((objective, penalty))
+    if moves is not None and not isinstance(moves, int):  # int: nothing can move
+        passes.append((moves, None))
+    return passes or [(None, None)]
+
+
 def run_ranked_passes(
-    built: BuiltModel, goals: list[SoftGoal], deadline: float
+    built: BuiltModel,
+    goals: list[SoftGoal],
+    deadline: float,
+    moves: cp_model.LinearExprT | None = None,
 ) -> tuple[Snapshot | None, bool]:
-    """Minimize each goal's penalty in ranked order, locking each in.
+    """Run the passes from plan_passes, locking in each goal's result.
 
     Returns the final schedule (None if the hard rules cannot all hold) and
     whether every pass was proven optimal. All passes share one deadline.
     """
     model = built.model
-    passes = [built.penalties[g.id] for g in rank_goals(goals)] or [None]
     snapshot, all_optimal = None, True
 
-    for penalty in passes:
+    for objective, penalty in plan_passes(built, goals, moves):
         remaining = deadline - clock.monotonic()
         if remaining <= 0 and snapshot is not None:
             all_optimal = False  # out of time: keep what we have
             break
-        if penalty is not None:
-            model.minimize(penalty)
+        if objective is not None:
+            model.minimize(objective)
 
         solver = make_solver(max(remaining, 0.1))
         status = solver.solve(model)
@@ -238,7 +316,7 @@ def run_ranked_passes(
         if penalty is not None:
             # Lock in: later passes may not make this goal any worse. If the
             # pass ran out of time, its best value so far is what gets locked.
-            model.add(penalty <= round(solver.objective_value))
+            model.add(penalty <= solver.value(penalty))
         start_from(model, solver)
 
     return snapshot, all_optimal

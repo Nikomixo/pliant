@@ -9,6 +9,7 @@ All movable times are in 15-minute slots from Monday 00:00. Intervals are
 built in minutes so they share one no-overlap constraint with fixed events.
 """
 
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -46,6 +47,10 @@ class Placement:
     category: EventCategory
     start_minutes: cp_model.LinearExprT
     duration_minutes: cp_model.LinearExprT
+    # True for events the solver chooses (sleeps, sessions), which cost a
+    # move when they leave their previous slot. False for fixed events and
+    # for the wrapped copy of the last sleep (it moves with the original).
+    movable: bool = False
 
 
 @dataclass
@@ -86,7 +91,9 @@ def add_session_goal(model: cp_model.CpModel, goal: SessionGoal) -> GoalParts:
         intervals.append(
             model.new_fixed_size_interval_var(start, goal.session_minutes, f"interval_{goal.id}_{i}")
         )
-        placements.append(Placement(goal.id, goal.title, goal.category, start, goal.session_minutes))
+        placements.append(
+            Placement(goal.id, goal.title, goal.category, start, goal.session_minutes, movable=True)
+        )
 
     return GoalParts(placements, intervals, spacing_penalty(model, slots, goal.id))
 
@@ -156,7 +163,7 @@ def add_sleep(model: cp_model.CpModel, rule: SleepRule) -> SleepParts:
 
     placements, intervals = [], []
     for i, (slot, length) in enumerate(zip(slots, lengths)):
-        placements.append(_sleep_placement(rule, slot, length))
+        placements.append(_sleep_placement(rule, slot, length, movable=True))
         intervals.append(_sleep_interval(model, slot, length, f"sleep_{i}"))
 
     # Only the last sleep can run past Sunday midnight. Because the week is a
@@ -171,9 +178,10 @@ def add_sleep(model: cp_model.CpModel, rule: SleepRule) -> SleepParts:
     return SleepParts(placements, intervals, shortfall, slots, lengths)
 
 
-def _sleep_placement(rule, slot, length) -> Placement:
+def _sleep_placement(rule, slot, length, movable=False) -> Placement:
     return Placement(
-        rule.id, rule.title, EventCategory.SLEEP, slot * SLOT_MINUTES, length * SLOT_MINUTES
+        rule.id, rule.title, EventCategory.SLEEP, slot * SLOT_MINUTES, length * SLOT_MINUTES,
+        movable,
     )
 
 
@@ -212,3 +220,45 @@ def add_sleep_rhythm(
         model.add_min_equality(deviation, [distance, DAY_SLOTS - distance])
         deviations.append(deviation)
     return GoalParts([], [], sum(deviations))
+
+
+# --- Moves since the previous schedule --------------------------------------
+
+# (rule id, start minutes, duration minutes) of an event in the previous schedule
+PreviousSlot = tuple[str, int, int]
+
+
+def count_moves(
+    model: cp_model.CpModel, placements: list[Placement], previous: list[PreviousSlot]
+) -> cp_model.LinearExprT:
+    """How many movable events are not exactly where they were before.
+
+    An event stays put if its start and length equal those of any previous
+    event of the same rule. Matching is against the old slots, not by order,
+    so a session moving from Tuesday to Friday is one move, not several
+    sessions trading places. Two events of a rule can never both match one
+    old slot, because they would overlap.
+
+    Only "matched => same start and length" is enforced. `kept` could still
+    be 0 for an event that did stay; minimizing moves always sets it to 1.
+    Events of rules with no previous events (new rules) cannot stay put, so
+    they add a constant and are left out.
+    """
+    old_slots: dict[str, set[tuple[int, int]]] = defaultdict(set)
+    for rule_id, start, duration in previous:
+        old_slots[rule_id].add((start, duration))
+
+    moved = []
+    for i, p in enumerate(placements):
+        if not p.movable or not old_slots[p.rule_id]:
+            continue
+        matches = []
+        for j, (start, duration) in enumerate(sorted(old_slots[p.rule_id])):
+            match = model.new_bool_var(f"same_{p.rule_id}_{i}_{j}")
+            model.add(p.start_minutes == start).only_enforce_if(match)
+            model.add(p.duration_minutes == duration).only_enforce_if(match)
+            matches.append(match)
+        kept = model.new_bool_var(f"kept_{p.rule_id}_{i}")
+        model.add(kept <= sum(matches))
+        moved.append(1 - kept)
+    return sum(moved)
