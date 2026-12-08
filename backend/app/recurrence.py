@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from app.schema import EventCategory, FixedEvent, Override, Recurrence, Weekday
+from app.schema import EventCategory, FixedEvent, Override, Pause, Recurrence, Weekday
 
 MINUTES_PER_DAY = 24 * 60
 DAYS_PER_WEEK = 7
@@ -100,6 +100,7 @@ def expand_week(
     week_start: date,
     commute_minutes: int = 0,
     overrides: Sequence[Override] = (),
+    pauses: Sequence[Pause] = (),
 ) -> list[Occurrence]:
     """All occurrences that overlap the week starting Monday `week_start`,
     plus a commute block before and after every work occurrence.
@@ -107,6 +108,10 @@ def expand_week(
     An override replaces the times of the one occurrence it targets. Commute
     blocks are added afterwards, so they follow an overridden shift. The
     overrides are assumed valid (see solver.check_overrides).
+
+    An occurrence that starts on a day its rule is paused is skipped, and so
+    are its commute blocks. An overnight shift that starts the day before a
+    pause still happens.
 
     Days from the Sunday before to the Monday after are checked, then
     anything outside the week is dropped:
@@ -124,7 +129,7 @@ def expand_week(
     for offset in range(-1, DAYS_PER_WEEK + 1):
         day = week_start + timedelta(days=offset)
         for event in events:
-            if not occurs_on(event.recurrence, day):
+            if not occurs_on(event.recurrence, day) or _paused(pauses, event.id, day):
                 continue
             occ = occurrence_on(event, day, by_occurrence.get((event.id, day)))
             if occ.override_id:
@@ -140,6 +145,10 @@ def expand_week(
     window_end = window_start + timedelta(days=DAYS_PER_WEEK)
     in_week = [o for o in candidates if o.end > window_start and o.start < window_end]
     return sorted(in_week, key=lambda o: (o.start, o.rule_id))
+
+
+def _paused(pauses: Sequence[Pause], rule_id: str, day: date) -> bool:
+    return any(rule_id in p.rule_ids and p.covers(day) for p in pauses)
 
 
 def to_minutes(moment: datetime, week_start: date) -> int:

@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.recurrence import expand_week, from_minutes, to_minutes
-from app.schema import EventCategory, FixedEvent, Override, Recurrence, Weekday
+from app.schema import EventCategory, FixedEvent, Override, Pause, Recurrence, Weekday
 from conftest import ANCHOR_WEEK, THIS_SATURDAY
 
 
@@ -181,3 +181,41 @@ def test_override_on_sunday_before_the_week_applies_to_monday_spill():
     first = expand_week([sunday_night], ANCHOR_WEEK, overrides=[late_end])[0]
     assert first.override_id == "late"
     assert first.end == datetime.combine(ANCHOR_WEEK, time(8, 0))
+
+
+def trip(first, last, rule_ids=("shift-weekly",)):
+    return Pause(id="trip", rule_ids=set(rule_ids), first_day=first, last_day=last)
+
+
+def test_paused_occurrences_and_their_commutes_are_dropped(scenario1_rules):
+    week = date(2026, 12, 14)
+    pause = trip(date(2026, 12, 17), date(2026, 12, 18))  # Thu and Fri
+    occs = expand_week(scenario1_rules, week, commute_minutes=30, pauses=[pause])
+    shifts = [o.start for o in occs if o.category == EventCategory.WORK]
+    assert shifts == [datetime(2026, 12, 16, 19)]
+    commutes = [(o.start, o.end) for o in occs if o.category == EventCategory.COMMUTE]
+    assert commutes == [
+        (datetime(2026, 12, 16, 18, 30), datetime(2026, 12, 16, 19)),
+        (datetime(2026, 12, 17, 7, 30), datetime(2026, 12, 17, 8)),
+    ]
+
+
+def test_overnight_shift_starting_the_day_before_a_pause_still_happens(scenario1_rules):
+    # Wednesday's shift ends Thursday morning, the first paused day.
+    occs = expand_week(scenario1_rules, date(2026, 12, 14),
+                       pauses=[trip(date(2026, 12, 17), date(2026, 12, 20))])
+    [wednesday] = occs
+    assert wednesday.end == datetime(2026, 12, 17, 7, 30)
+
+
+def test_the_day_after_a_pause_is_back_to_normal(scenario1_rules):
+    pause = trip(date(2026, 12, 16), date(2026, 12, 17))  # Wed and Thu
+    occs = expand_week(scenario1_rules, date(2026, 12, 14), pauses=[pause])
+    assert [o.start for o in occs] == [datetime(2026, 12, 18, 19)]
+
+
+def test_a_pause_only_touches_its_own_rules(scenario1_rules):
+    # On week: the Saturday shift is not in the pause.
+    pause = trip(date(2026, 12, 21), date(2026, 12, 27))
+    occs = expand_week(scenario1_rules, date(2026, 12, 21), pauses=[pause])
+    assert [o.rule_id for o in occs] == ["shift-sat"]
