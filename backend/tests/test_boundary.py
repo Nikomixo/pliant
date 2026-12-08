@@ -118,3 +118,15 @@ def test_a_paused_goal_is_not_checked_for_its_gap():
     first = week(FIRST, nightly(FIRST) + [late_sunday], paused=[trip])
     second = week(SECOND, nightly(SECOND) + sessions(SECOND))
     assert check_consecutive_weeks(first, second, RULES) == []
+
+
+def test_sessions_packed_back_to_back_everywhere_are_not_an_exercise_gap():
+    # Sessions that barely fit are back to back inside the weeks too, so a
+    # boundary just as packed is not flagged.
+    def packed(week_start):
+        begin = datetime.combine(week_start, datetime.min.time())
+        return [session(begin + timedelta(hours=h)) for h in (0, 1, 2, 3)]
+    late_sunday = session(datetime(2026, 12, 20, 23))
+    first = week(FIRST, packed(FIRST) + [late_sunday])
+    second = week(SECOND, packed(SECOND))
+    assert "exercise_gap" not in kinds(check_consecutive_weeks(first, second, RULES[1:]))

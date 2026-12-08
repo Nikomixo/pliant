@@ -27,6 +27,11 @@ sessions, none on a paused day.
 When the sessions do not all fit around the hard rules, a normal session
 goal places as many as fit and is reported with the rules that take the
 time (scenario 7). Only a `must` goal makes the week infeasible.
+
+Weeks are solved one at a time. Given last week's final schedule
+(`last_week`), the week starts where last week really ended (boundary.py);
+without it the week is a loop. Next Monday's fixed events are always in
+the model as context, so nothing this week runs into them.
 """
 
 import math
@@ -38,6 +43,7 @@ from itertools import combinations
 
 from ortools.sat.python import cp_model
 
+from app.boundary import carried_in, check_last_week, last_week_ends
 from app.changes import compare_schedules
 from app.config import MOVE_COST, TIME_LIMIT_SECONDS
 from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
@@ -46,6 +52,7 @@ from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     Blocked,
     Frozen,
     GoalParts,
+    LastWeek,
     Placement,
     PreviousSlot,
     add_frozen,
@@ -104,6 +111,7 @@ def solve_week(
     facts: Facts,
     previous: ScheduleResult | None = None,
     frozen_before: datetime | None = None,
+    last_week: ScheduleResult | None = None,
 ) -> ScheduleResult:
     """Schedule every rule for the week starting Monday `week_start`.
 
@@ -118,8 +126,16 @@ def solve_week(
 
     Pauses in `rules` take their rules out for their dates; what they do to
     this week is reported in `paused`.
+
+    `last_week` is the final schedule of the week before, if planned. Its
+    sleeps and sessions that run into this Monday stay where they are, the
+    first sleep and session follow its last ones, and its bedtimes count in
+    the rhythm. A clash between those and this week's fixed events is a
+    conflict. Without it, the week is a loop: Monday morning is assumed to
+    look like this Sunday night.
     """
     check_previous(previous, week_start)
+    check_last_week(last_week, week_start)
     if frozen_before is not None and previous is None:
         raise ValueError("frozen_before needs the previous schedule: the past is unknown without it")
     check_overrides(rules)
@@ -129,6 +145,10 @@ def solve_week(
     overrides = [r for r in rules if isinstance(r, Override)]
     pauses = [r for r in rules if isinstance(r, Pause)]
     goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent | Override | Pause)])
+    carried, ends = [], None
+    if last_week is not None:
+        carried = carried_in(last_week, week_start, {g.id for g in goals})
+        ends = last_week_ends(last_week, week_start, goals)
     missing = find_missing_facts(fixed, facts)
 
     commute = facts.commute_minutes or 0
@@ -149,6 +169,9 @@ def solve_week(
     # Fixed events cannot move, so an overlap can only be fixed by changing a
     # rule. Report which rules clash instead of handing CP-SAT a model that
     # is just "infeasible" with no explanation.
+    # Last week's events carried into Monday are fixed here, so a clash with
+    # them is reported like any clash between fixed events.
+    occurrences += carried
     conflicts = find_conflicts(occurrences, context)
     occurrences += merge_blocks(context)
     if conflicts:
@@ -160,24 +183,24 @@ def solve_week(
     deadline = clock.monotonic() + TIME_LIMIT_SECONDS
     old_slots = previous_slots(previous, rule_ids) if previous is not None else None
     snapshot, all_optimal = solve_goals(occurrences, week_start, goals, frozen, blocked,
-                                        old_slots, deadline)
+                                        old_slots, deadline, ends)
     shortfalls = []
     if snapshot is None:
         # The sessions may just not all fit: place as many as do (scenario 7).
-        fitted = fit_session_counts(occurrences, week_start, goals, frozen, blocked, deadline)
+        fitted = fit_session_counts(occurrences, week_start, goals, frozen, blocked, deadline, ends)
         if fitted is not None:
             goals, shortfalls, proven = fitted
             snapshot, all_optimal = solve_goals(occurrences, week_start, goals, frozen, blocked,
-                                                old_slots, deadline)
+                                                old_slots, deadline, ends)
             all_optimal &= proven
     if snapshot is None:
-        unmet += explain_unmet(occurrences, week_start, goals, frozen, blocked)
+        unmet += explain_unmet(occurrences, week_start, goals, frozen, blocked, ends)
         return ScheduleResult(
             status="infeasible", week_start=week_start, unmet=tuple(unmet), missing_facts=missing,
             paused=paused,
         )
     unmet += shortfalls
-    unmet += sleep_cut_by_others(snapshot, occurrences, week_start, goals, frozen, deadline)
+    unmet += sleep_cut_by_others(snapshot, occurrences, week_start, goals, frozen, deadline, ends)
 
     events = read_events(snapshot, week_start)
     changes = []
@@ -434,10 +457,12 @@ def build_model(
     goals: list[SoftGoal],
     frozen: Frozen | None = None,
     blocked: dict[str, Blocked] | None = None,
+    last_week: LastWeek | None = None,
 ) -> BuiltModel:
     """Fixed events, every goal's events, one no-overlap, `must` goals
     turned into hard constraints, and the past kept as it was. `blocked`
-    holds the slot ranges each session goal may not start in (paused days)."""
+    holds the slot ranges each session goal may not start in (paused days).
+    `last_week` links the goals to how last week ended (None: a loop)."""
     model = cp_model.CpModel()
     placements, intervals = add_fixed_events(model, occurrences, week_start)
     penalties = {}
@@ -446,12 +471,14 @@ def build_model(
     sleep_parts = None
     for goal in goals:
         if isinstance(goal, SessionGoal):
-            parts[goal.id] = add_session_goal(model, goal, (blocked or {}).get(goal.id, ()))
+            last_start = last_week.last_sessions.get(goal.id) if last_week else None
+            parts[goal.id] = add_session_goal(model, goal, (blocked or {}).get(goal.id, ()),
+                                              last_start)
         elif isinstance(goal, SleepRule):
-            parts[goal.id] = sleep_parts = add_sleep(model, goal)
+            parts[goal.id] = sleep_parts = add_sleep(model, goal, last_week)
     for goal in goals:
         if isinstance(goal, SleepRhythmRule):
-            parts[goal.id] = add_sleep_rhythm(model, goal, sleep_parts)
+            parts[goal.id] = add_sleep_rhythm(model, goal, sleep_parts, last_week)
 
     for goal in goals:
         placements += parts[goal.id].placements
@@ -501,10 +528,11 @@ def solve_goals(
     blocked: dict[str, Blocked],
     old_slots: list[PreviousSlot] | None,
     deadline: float,
+    last_week: LastWeek | None = None,
 ) -> tuple[Snapshot | None, bool]:
     """Build the model and run the ranked passes (with move costs if there
     is a previous schedule)."""
-    built = build_model(occurrences, week_start, goals, frozen, blocked)
+    built = build_model(occurrences, week_start, goals, frozen, blocked, last_week)
     moves = None
     if old_slots is not None:
         moves = count_moves(built.model, built.placements, old_slots)
@@ -613,6 +641,7 @@ def explain_unmet(
     goals: list[SoftGoal],
     frozen: Frozen | None = None,
     blocked: dict[str, Blocked] | None = None,
+    last_week: LastWeek | None = None,
 ) -> list[UnmetGoal]:
     """Why the hard parts of the goals cannot all hold.
 
@@ -635,7 +664,7 @@ def explain_unmet(
             needed = [goal, *sleep_rules]
         else:
             needed = [goal]
-        if not fits(occurrences, week_start, needed, frozen, blocked):
+        if not fits(occurrences, week_start, needed, frozen, blocked, last_week):
             alone_fails.append(UnmetGoal(rule_id=goal.id, reason=alone_reason(goal)))
     if alone_fails:
         return alone_fails
@@ -656,8 +685,9 @@ def fits(
     goals: list[SoftGoal],
     frozen: Frozen | None = None,
     blocked: dict[str, Blocked] | None = None,
+    last_week: LastWeek | None = None,
 ) -> bool:
-    return check_fit(occurrences, week_start, goals, frozen, blocked) == "fits"
+    return check_fit(occurrences, week_start, goals, frozen, blocked, last_week=last_week) == "fits"
 
 
 def check_fit(
@@ -667,6 +697,7 @@ def check_fit(
     frozen: Frozen | None = None,
     blocked: dict[str, Blocked] | None = None,
     deadline: float | None = None,
+    last_week: LastWeek | None = None,
 ) -> str:
     """"fits", "does not fit", or "unknown" (out of time) for the hard
     parts of `goals` around the fixed events.
@@ -679,7 +710,7 @@ def check_fit(
     if frozen is not None:
         ids = {g.id for g in goals}
         frozen = Frozen([s for s in frozen.kept if s[0] in ids], frozen.minute)
-    built = build_model(occurrences, week_start, goals, frozen, blocked)
+    built = build_model(occurrences, week_start, goals, frozen, blocked, last_week)
     solver = make_solver(CHECK_SECONDS)
     if deadline is not None:
         solver.parameters.max_time_in_seconds = max(min(CHECK_SECONDS, deadline - clock.monotonic()), 0.1)
@@ -699,6 +730,7 @@ def fit_session_counts(
     frozen: Frozen | None,
     blocked: dict[str, Blocked],
     deadline: float,
+    last_week: LastWeek | None = None,
 ) -> tuple[list[SoftGoal], list[UnmetGoal], bool] | None:
     """Lower the counts of normal session goals until the week fits.
 
@@ -713,7 +745,8 @@ def fit_session_counts(
     """
     normal = [g for g in rank_goals(goals) if isinstance(g, SessionGoal) and not is_must(g)]
     base = [g for g in goals if g not in normal]
-    if not normal or check_fit(occurrences, week_start, base, frozen, blocked, deadline) != "fits":
+    if not normal or check_fit(occurrences, week_start, base, frozen, blocked, deadline,
+                               last_week) != "fits":
         return None
 
     counted, reports, proven = [], [], True
@@ -721,7 +754,7 @@ def fit_session_counts(
         def fits_with(count: int, goal=goal) -> bool:
             nonlocal proven
             result = check_fit(occurrences, week_start, [*base, *counted, *with_count(goal, count)],
-                               frozen, blocked, deadline)
+                               frozen, blocked, deadline, last_week)
             proven &= result != "unknown"
             return result == "fits"
 
@@ -787,6 +820,7 @@ def sleep_cut_by_others(
     goals: list[SoftGoal],
     frozen: Frozen | None,
     deadline: float,
+    last_week: LastWeek | None = None,
 ) -> list[UnmetGoal]:
     """Report sleep that is short of its target because of other goals.
 
@@ -805,7 +839,8 @@ def sleep_cut_by_others(
                 for p, start, duration in snapshot if p.rule_id == sleep.id and p.movable)
     if short == 0:
         return []
-    without = least_sleep_shortfall(occurrences, week_start, sleep, goals, frozen, deadline)
+    without = least_sleep_shortfall(occurrences, week_start, sleep, goals, frozen, deadline,
+                                    last_week)
     if without is None or without >= short:
         return []  # the fixed events force it (or the check ran out of time)
     ranked = rank_goals(goals)
@@ -824,6 +859,7 @@ def least_sleep_shortfall(
     goals: list[SoftGoal],
     frozen: Frozen | None,
     deadline: float,
+    last_week: LastWeek | None = None,
 ) -> int | None:
     """The smallest total shortfall (minutes) from the sleep target with no
     session goals, or None if the check runs out of time."""
@@ -831,7 +867,7 @@ def least_sleep_shortfall(
     if frozen is not None:
         ids = {g.id for g in others}
         frozen = Frozen([s for s in frozen.kept if s[0] in ids], frozen.minute)
-    built = build_model(occurrences, week_start, others, frozen)
+    built = build_model(occurrences, week_start, others, frozen, last_week=last_week)
     built.model.minimize(built.penalties[sleep.id])
     solver = make_solver(max(min(CHECK_SECONDS, deadline - clock.monotonic()), 0.1))
     solver.parameters.max_deterministic_time = CHECK_SECONDS

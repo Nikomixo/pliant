@@ -21,7 +21,8 @@ COMMUTE_SUFFIX = ":commute"
 
 @dataclass(frozen=True)
 class Occurrence:
-    """One concrete instance of a fixed event."""
+    """One concrete instance of a fixed event (or a sleep or session
+    carried in from last week, which is just as fixed this week)."""
 
     rule_id: str
     title: str

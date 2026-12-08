@@ -2,20 +2,30 @@
 
 Each week is solved on its own, so the join between two weeks needs care:
 an event can run across Sunday midnight, and sleep and exercise spacing
-continue from one week into the next. This module checks that two weekly
-schedules join up. It is plain Python with no solver: for tests, and later
-for storage to check the weeks it keeps.
+continue from one week into the next. This module is plain Python with no
+solver. It turns last week's schedule into what this week's solve needs
+(the events it carries in, and a `LastWeek`), and checks that two weekly
+schedules join up: for tests, and later for storage to check the weeks it
+keeps.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from itertools import combinations
 from typing import Literal
 
-from app.goals import MAX_SLEEP_GAP_SLOTS, MIN_SLEEP_GAP_SLOTS, WEEK_MINUTES
-from app.recurrence import DAYS_PER_WEEK
-from app.schema import SLOT_MINUTES, Rule, ScheduledEvent, ScheduleResult, SessionGoal, SleepRule
+from app.goals import MAX_SLEEP_GAP_SLOTS, MIN_SLEEP_GAP_SLOTS, WEEK_MINUTES, LastWeek
+from app.recurrence import DAYS_PER_WEEK, Occurrence, to_minutes
+from app.schema import (
+    SLOT_MINUTES,
+    Rule,
+    ScheduledEvent,
+    ScheduleResult,
+    SessionGoal,
+    SleepRule,
+    SoftGoal,
+)
 
 MIN_SLEEP_GAP = timedelta(minutes=MIN_SLEEP_GAP_SLOTS * SLOT_MINUTES)
 MAX_SLEEP_GAP = timedelta(minutes=MAX_SLEEP_GAP_SLOTS * SLOT_MINUTES)
@@ -23,6 +33,52 @@ MAX_SLEEP_GAP = timedelta(minutes=MAX_SLEEP_GAP_SLOTS * SLOT_MINUTES)
 # An event is the same event in both weeks if these match.
 EventKey = tuple[str, datetime, datetime]
 
+
+# --- Starting a week from last week -----------------------------------------------
+
+def check_last_week(last_week: ScheduleResult | None, week_start: date) -> None:
+    """`last_week` must be the schedule of the week right before."""
+    if last_week is not None and last_week.week_start != week_start - timedelta(days=DAYS_PER_WEEK):
+        raise ValueError(
+            f"last_week is the schedule for the week of {last_week.week_start}, "
+            f"not the week before {week_start}"
+        )
+
+
+def carried_in(
+    last_week: ScheduleResult, week_start: date, goal_ids: set[str]
+) -> list[Occurrence]:
+    """Last week's sleeps and sessions that run past Sunday midnight, as
+    fixed occurrences of this week. Only goals still in the rules count.
+    Fixed events are not carried in: they come from the rules, so a
+    Sunday-night shift is already expanded onto Monday."""
+    begin = datetime.combine(week_start, time.min)
+    return [
+        Occurrence(e.rule_id, e.title, e.category, e.start, e.end, e.override_id)
+        for e in last_week.events
+        if e.end > begin and e.rule_id in goal_ids
+    ]
+
+
+def last_week_ends(
+    last_week: ScheduleResult, week_start: date, goals: Sequence[SoftGoal]
+) -> LastWeek:
+    """Last week's sleep starts and each session goal's last session, in
+    minutes from this week's start. Only events that start inside last week
+    count (not the sleep it carried in from the week before)."""
+    begin = datetime.combine(last_week.week_start, time.min)
+    in_week = [e for e in last_week.events if e.start >= begin]
+    sleep_ids = {g.id for g in goals if isinstance(g, SleepRule)}
+    sleep_starts = tuple(to_minutes(e.start, week_start) for e in in_week if e.rule_id in sleep_ids)
+    last_sessions = {}
+    for goal in (g for g in goals if isinstance(g, SessionGoal)):
+        starts = [e.start for e in in_week if e.rule_id == goal.id]
+        if starts:
+            last_sessions[goal.id] = to_minutes(max(starts), week_start)
+    return LastWeek(sleep_starts, last_sessions)
+
+
+# --- Checking two weeks ---------------------------------------------------------
 
 @dataclass(frozen=True)
 class JoinProblem:
@@ -124,17 +180,26 @@ def exercise_gap_problems(
 ) -> list[JoinProblem]:
     """Only the gap across the boundary: inside a week, spacing is the
     solver's soft goal. The ideal gap is one week divided by the second
-    week's sessions. A goal paused in either week is skipped, since a pause
-    makes a long gap on purpose."""
+    week's sessions.
+
+    The gap is a problem when it is under half or over twice the ideal, and
+    also shorter (or longer) than every gap inside the two weeks: when the
+    sessions barely fit, they are packed back to back inside the weeks too,
+    and a boundary just as packed is not where the weeks fail to join.
+    A goal paused in either week is skipped, since a pause makes a long gap
+    on purpose."""
     if any(p.rule_id == goal_id for p in (*first.paused, *second.paused)):
         return []
-    before = [e.start for e in first.events if e.rule_id == goal_id]
-    after = [e.start for e in second.events if e.rule_id == goal_id and e.start >= boundary]
+    before = sorted(e.start for e in first.events if e.rule_id == goal_id)
+    after = sorted(e.start for e in second.events if e.rule_id == goal_id and e.start >= boundary)
     if not before or not after:
         return []
     ideal = timedelta(minutes=WEEK_MINUTES / len(after))
-    gap = min(after) - max(before)
-    if ideal / 2 <= gap <= ideal * 2:
+    gap = after[0] - before[-1]
+    inside = [b - a for week in (before, after) for a, b in zip(week, week[1:])]
+    too_short = gap < ideal / 2 and all(gap < g for g in inside)
+    too_long = gap > ideal * 2 and all(gap > g for g in inside)
+    if not (too_short or too_long):
         return []
     return [JoinProblem(
         "exercise_gap", (goal_id,), min(after),

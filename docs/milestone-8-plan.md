@@ -46,7 +46,7 @@ The rules may change after last week was planned, so a carried-in event can over
 - `overlap`: two events overlap. An event that appears in both weeks (one running across Sunday midnight) is counted once.
 - `carry_over`: an event of the first week that runs into the second is missing from the second, or the second shows an event before its start that the first week does not have (such as the old copy).
 - `sleep_gap`: two consecutive sleeps start less than 12 or more than 36 hours apart, the solver's own limits.
-- `exercise_gap`: for each session goal, the gap from the first week's last session to the second week's first is under half or over twice the ideal gap (one week divided by the second week's session count). Only the boundary gap is checked: inside a week, spacing is the solver's soft goal. A goal paused in either week is skipped.
+- `exercise_gap`: for each session goal, the gap from the first week's last session to the second week's first is under half or over twice the ideal gap (one week divided by the second week's session count), *and* shorter (or longer) than every gap inside the two weeks. Only the boundary gap is checked: inside a week, spacing is the solver's soft goal. The second condition is there because sessions that barely fit (scenario 7) are packed back to back inside the weeks too, and a boundary just as packed is not a failure to join. A goal paused in either week is skipped.
 
 It is plain Python with no solver, for tests and later for storage to check what it saves.
 
