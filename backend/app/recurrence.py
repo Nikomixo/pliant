@@ -1,0 +1,84 @@
+"""Turn recurring rules into concrete occurrences for one planning week.
+
+This module is pure date logic with no solver. It is also the only place that
+converts between datetimes and solver minutes, so the daylight-saving fix
+described in docs/time-model.md only has to touch this file.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+from app.schema import FixedEvent, Recurrence, Weekday
+
+MINUTES_PER_DAY = 24 * 60
+DAYS_PER_WEEK = 7
+
+
+@dataclass(frozen=True)
+class Occurrence:
+    """One concrete instance of a fixed event."""
+
+    rule_id: str
+    title: str
+    start: datetime
+    end: datetime
+
+
+def monday_of(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def occurs_on(recurrence: Recurrence, day: date) -> bool:
+    """True if the recurrence has an occurrence starting on `day`."""
+    if Weekday(day.weekday()) not in recurrence.weekdays:
+        return False
+    if recurrence.anchor is not None and day < recurrence.anchor:
+        return False
+    if recurrence.until is not None and day > recurrence.until:
+        return False
+    if recurrence.interval_weeks > 1:
+        # Count whole weeks between the anchor's week and this day's week.
+        # The event is "on" in the anchor's week and every interval_weeks after.
+        weeks_apart = (monday_of(day) - monday_of(recurrence.anchor)).days // DAYS_PER_WEEK
+        return weeks_apart % recurrence.interval_weeks == 0
+    return True
+
+
+def occurrence_on(event: FixedEvent, day: date) -> Occurrence:
+    start = datetime.combine(day, event.start_time)
+    return Occurrence(event.id, event.title, start, start + event.duration)
+
+
+def expand_week(events: list[FixedEvent], week_start: date) -> list[Occurrence]:
+    """All occurrences that overlap the week starting Monday `week_start`.
+
+    The day before the week is checked too, because an overnight event that
+    starts Sunday night still occupies Monday morning. One day back is enough:
+    the schema guarantees a fixed event lasts less than 24 hours.
+    """
+    if week_start.weekday() != Weekday.MON:
+        raise ValueError(f"week_start must be a Monday, got {week_start:%A %Y-%m-%d}")
+
+    window_start = datetime.combine(week_start, time.min)
+    window_end = window_start + timedelta(days=DAYS_PER_WEEK)
+
+    occurrences = []
+    for offset in range(-1, DAYS_PER_WEEK):
+        day = week_start + timedelta(days=offset)
+        for event in events:
+            if not occurs_on(event.recurrence, day):
+                continue
+            occ = occurrence_on(event, day)
+            if occ.end > window_start and occ.start < window_end:
+                occurrences.append(occ)
+    return sorted(occurrences, key=lambda o: (o.start, o.rule_id))
+
+
+def to_minutes(moment: datetime, week_start: date) -> int:
+    """Minutes from Monday 00:00 of the planning week (negative before it)."""
+    delta = moment - datetime.combine(week_start, time.min)
+    return int(delta.total_seconds()) // 60
+
+
+def from_minutes(minutes: int, week_start: date) -> datetime:
+    return datetime.combine(week_start, time.min) + timedelta(minutes=minutes)
