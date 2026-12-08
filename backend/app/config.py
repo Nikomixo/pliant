@@ -68,3 +68,9 @@ DEFAULT_PAUSABILITY: dict[EventCategory, Pausability] = {
     # You still sleep while away.
     EventCategory.SLEEP: Pausability.NEVER,
 }
+
+# How far ahead weeks may be planned: a week may start at most this many
+# weeks after the week containing "now". Since a change re-plans every
+# stored week that has not ended, this also caps a change at the current
+# week plus this many. See docs/milestone-10-plan.md.
+MAX_PLANNED_WEEKS = 8
