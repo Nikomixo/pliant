@@ -104,32 +104,30 @@ class FixedEvent(StrictModel):
 
     @property
     def duration(self) -> timedelta:
-        return _duration(self.start_time, self.end_time)
-
-
-def _duration(start_time: time, end_time: time) -> timedelta:
-    """Length of an event from start_time to end_time, ending the next day
-    if end_time is at or before start_time."""
-    day = date(2000, 1, 1)  # any date; only the difference matters
-    start = datetime.combine(day, start_time)
-    end = datetime.combine(day, end_time)
-    if end <= start:
-        end += timedelta(days=1)
-    return end - start
+        day = date(2000, 1, 1)  # any date; only the difference matters
+        start = datetime.combine(day, self.start_time)
+        end = datetime.combine(day, self.end_time)
+        if self.crosses_midnight:
+            end += timedelta(days=1)
+        return end - start
 
 
 class Override(StrictModel):
     """New times for one occurrence of a fixed event; every other date keeps
     the rule's normal times.
 
-    Example: starting work two hours late on Wed 2026-12-16:
+    Example: starting work two hours late on Wed 2026-12-16 (the shift still
+    ends at its usual time):
         Override(id="late-start", rule_id="shift-weekly", date=date(2026, 12, 16),
-                 start_time=time(21), end_time=time(9, 30))
+                 start_time=time(21))
 
     `date` is the day the occurrence starts (an overnight shift belongs to
-    the day it begins). As for FixedEvent, an end at or before the start
-    means the next day. Whether the target exists and occurs on `date` is
-    checked against the other rules (solver.check_overrides).
+    the day it begins). `end_time` is optional: left out, the rule's end is
+    kept, so a late or early start moves the start only. Set it only when
+    the user says the end moves too. As for FixedEvent, an end at or before
+    the start means the next day. Whether the target exists, occurs on
+    `date`, and does not end up 0 hours long is checked against the other
+    rules (solver.check_overrides).
     """
 
     kind: Literal["override"] = "override"
@@ -137,17 +135,13 @@ class Override(StrictModel):
     rule_id: str = Field(min_length=1)
     date: date
     start_time: time
-    end_time: time
+    end_time: time | None = None  # None: keep the rule's end time
 
     @model_validator(mode="after")
     def _check_times(self) -> "Override":
         if self.start_time == self.end_time:
             raise ValueError("start_time and end_time must differ")
         return self
-
-    @property
-    def duration(self) -> timedelta:
-        return _duration(self.start_time, self.end_time)
 
 
 class Importance(StrEnum):

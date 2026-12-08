@@ -231,14 +231,17 @@ def test_change_times_must_match_its_kind():
 
 
 def make_override(**overrides) -> Override:
-    fields = dict(id="late", rule_id="e1", date=date(2026, 12, 16),
-                  start_time=time(21), end_time=time(9, 30))
+    fields = dict(id="late", rule_id="e1", date=date(2026, 12, 16), start_time=time(21))
     fields.update(overrides)
     return Override(**fields)
 
 
-def test_override_may_cross_midnight():
-    assert make_override().duration == timedelta(hours=12, minutes=30)
+def test_override_moves_the_start_only_by_default():
+    assert make_override().end_time is None
+
+
+def test_override_may_also_set_an_end_time():
+    assert make_override(end_time=time(9, 30)).end_time == time(9, 30)
 
 
 def test_override_start_and_end_must_differ():
@@ -249,6 +252,6 @@ def test_override_start_and_end_must_differ():
 def test_rule_union_accepts_overrides():
     rule = TypeAdapter(Rule).validate_python({
         "kind": "override", "id": "late", "rule_id": "shift", "date": "2026-12-16",
-        "start_time": "21:00", "end_time": "09:30",
+        "start_time": "21:00",
     })
     assert isinstance(rule, Override)

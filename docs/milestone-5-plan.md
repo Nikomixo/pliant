@@ -74,7 +74,7 @@ No new dependencies.
 
 ## Tests
 
-- **Schema:** `Override` validation (start and end must differ; overnight times allowed).
+- **Schema:** `Override` validation: the end time is optional (start only by default); if given, it must differ from the start.
 - **Recurrence:**
   - the override replaces only its occurrence, and commute blocks follow it
   - week boundary: an override on a Sunday overnight event before the week still applies to the part that spills into Monday

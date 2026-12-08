@@ -134,28 +134,38 @@ def test_commute_for_next_monday_shift_lands_this_sunday():
     ]
 
 
-def late_start(rule_id: str, day: date, start: time, end: time) -> Override:
+def override(rule_id: str, day: date, start: time, end: time | None = None) -> Override:
     return Override(id="late", rule_id=rule_id, date=day, start_time=start, end_time=end)
 
 
-def test_override_replaces_only_its_occurrence(scenario1_rules):
+def test_late_start_moves_the_start_only(scenario1_rules):
     wednesday = date(2026, 12, 16)
-    override = late_start("shift-weekly", wednesday, time(21), time(9, 30))
-    occs = expand_week(scenario1_rules, date(2026, 12, 14), overrides=[override])
+    occs = expand_week(scenario1_rules, date(2026, 12, 14), overrides=[override("shift-weekly", wednesday, time(21))])
     shifted = [o for o in occs if o.override_id == "late"]
     assert [(o.start, o.end) for o in shifted] == [
-        (datetime(2026, 12, 16, 21), datetime(2026, 12, 17, 9, 30)),
+        (datetime(2026, 12, 16, 21), datetime(2026, 12, 17, 7, 30)),
     ]
     others = [o.start for o in occs if o.override_id is None]
     assert others == [datetime(2026, 12, 17, 19), datetime(2026, 12, 18, 19)]
 
 
-def test_commute_follows_an_overridden_shift(scenario1_rules):
-    override = late_start("shift-weekly", date(2026, 12, 16), time(21), time(9, 30))
-    occs = expand_week(scenario1_rules, date(2026, 12, 14), commute_minutes=30, overrides=[override])
+def test_late_start_moves_only_the_commute_before_the_shift(scenario1_rules):
+    late = override("shift-weekly", date(2026, 12, 16), time(21))
+    occs = expand_week(scenario1_rules, date(2026, 12, 14), commute_minutes=30, overrides=[late])
     commutes = [(o.start, o.end) for o in occs if o.category == EventCategory.COMMUTE and o.override_id]
     assert commutes == [
         (datetime(2026, 12, 16, 20, 30), datetime(2026, 12, 16, 21)),
+        (datetime(2026, 12, 17, 7, 30), datetime(2026, 12, 17, 8)),  # home: unchanged
+    ]
+
+
+def test_override_can_move_start_and_end(scenario1_rules):
+    both = override("shift-weekly", date(2026, 12, 16), time(21), time(9, 30))
+    occs = expand_week(scenario1_rules, date(2026, 12, 14), commute_minutes=30, overrides=[both])
+    moved = [(o.start, o.end) for o in occs if o.override_id]
+    assert moved == [
+        (datetime(2026, 12, 16, 20, 30), datetime(2026, 12, 16, 21)),
+        (datetime(2026, 12, 16, 21), datetime(2026, 12, 17, 9, 30)),
         (datetime(2026, 12, 17, 9, 30), datetime(2026, 12, 17, 10)),
     ]
 
@@ -166,8 +176,8 @@ def test_override_on_sunday_before_the_week_applies_to_monday_spill():
         start_time=time(22, 0), end_time=time(6, 0),
         recurrence=Recurrence(weekdays={Weekday.SUN}),
     )
-    # The Sunday before ANCHOR_WEEK, made to start an hour later and end two hours later.
-    override = late_start("sun", ANCHOR_WEEK - timedelta(days=1), time(23, 0), time(8, 0))
-    first = expand_week([sunday_night], ANCHOR_WEEK, overrides=[override])[0]
+    # The Sunday before ANCHOR_WEEK, made to end two hours later.
+    late_end = override("sun", ANCHOR_WEEK - timedelta(days=1), time(22, 0), time(8, 0))
+    first = expand_week([sunday_night], ANCHOR_WEEK, overrides=[late_end])[0]
     assert first.override_id == "late"
     assert first.end == datetime.combine(ANCHOR_WEEK, time(8, 0))
