@@ -1,6 +1,6 @@
 # Milestone 6: out of town (scenario 6)
 
-Status: in progress.
+Status: done (commits `d76b3d7` to `1d33c98`). See "Findings" at the end.
 
 **Scenario 6:** "Next week I'm out of town." Normal rules pause for those dates and return afterward. "Today" is Tue 2026-12-08, so next week is Mon 2026-12-14 to Sun 2026-12-20.
 
@@ -145,3 +145,13 @@ Modify(id="recovery", rule_id="sleep", first_day=..., last_day=...,
 - **Pause is the "disable" case.** A `Pause` is the same shape (rules, a date range) with "does not apply" as the change. Milestone 6 keeps the date range logic, the pausability checks and the reports in `pauses.py` so a `Modify` can reuse them: pausability then also limits which parameters may change, and a protected rule needs acknowledgment for any change.
 - **Open question: the return-to-work transition.** After time away, a night-shift worker's sleep may need to shift back before the first shift, and a user may want night sleep while away. Should the solver plan a gradual change in bedtime across the days before the return, and how many days ahead? This also touches the deferred "flip to night sleep on days off" option and time zones.
 - Rules for overlapping modifications of the same parameter (refuse, or the later one wins) need deciding.
+
+## Findings
+
+1. **Away all week: only the paused events go.** In the week of 2026-12-14 the change list is exactly 13 removals (3 shifts, 6 commutes, 4 sessions), all naming `trip`. All seven sleeps stay exactly as they were, one bedtime, 8 hours each. The weeks before and after are identical to solving with no pause.
+2. **Spacing over the free days works as intended.** Away Thursday to Saturday, the 3 sessions land on Monday, Tuesday and Wednesday about 32 hours apart. Sunday counts as free time in the gap back to Monday, so nothing is pushed to the edges of the trip.
+3. **The past stays put.** Pausing Friday to Sunday as of Friday noon keeps the three sessions already done and only drops Saturday's. The count becomes 3, never below what was already done.
+4. **A pause already in the schedule passes later.** As with overrides, re-solving after the paused shift's normal start does not fail, because the previous schedule no longer contains it.
+5. **Commute causes use the shift's day or the day before.** A removed commute names a pause of its shift on the commute's own day or the day before, since the trip home after an overnight shift starts the next morning. This only runs for commutes that were actually removed, so an unchanged trip home is never blamed.
+6. **One-off events.** A pause that covers every date of a fixed event (a one-off appointment, or a rule ending during the pause) removes it and warns that it is cancelled, not postponed. The chat layer should ask whether the user meant to reschedule it.
+7. **The test suite takes longer**: about 30 seconds instead of 19, mostly from the scenario 6 solves.
