@@ -51,6 +51,7 @@ class Placement:
     # move when they leave their previous slot. False for fixed events and
     # for the wrapped copy of the last sleep (it moves with the original).
     movable: bool = False
+    override_id: str | None = None  # for fixed events set by an override
 
 
 @dataclass
@@ -262,3 +263,49 @@ def count_moves(
         model.add(kept <= sum(matches))
         moved.append(1 - kept)
     return sum(moved)
+
+
+@dataclass
+class Frozen:
+    """What may not change because it is already in the past.
+
+    `kept`: previous sleeps and sessions that started before `minute`
+    (minutes from the week start). They stay exactly as they were.
+    """
+
+    kept: list[PreviousSlot]
+    minute: int
+
+
+def add_frozen(model: cp_model.CpModel, placements: list[Placement], frozen: Frozen) -> None:
+    """Keep what already started, and place nothing new in the past.
+
+    Each kept slot must be taken by exactly one event of its rule, with the
+    same start and length. Every event that does not take a kept slot must
+    start at or after the frozen minute. An event in progress at that
+    minute is a kept slot, so it is neither moved nor cut short.
+    """
+    movable = [(i, p) for i, p in enumerate(placements) if p.movable]
+    takes_kept_slot: dict[int, list[cp_model.IntVar]] = defaultdict(list)
+
+    for j, (rule_id, start, duration) in enumerate(frozen.kept):
+        takers = []
+        for i, p in movable:
+            if p.rule_id != rule_id:
+                continue
+            taker = model.new_bool_var(f"frozen_{j}_{i}")
+            model.add(p.start_minutes == start).only_enforce_if(taker)
+            model.add(p.duration_minutes == duration).only_enforce_if(taker)
+            takers.append(taker)
+            takes_kept_slot[i].append(taker)
+        model.add_exactly_one(takers)
+
+    for i, p in movable:
+        if not takes_kept_slot[i]:
+            model.add(p.start_minutes >= frozen.minute)
+            continue
+        # An event can take at most one kept slot: two kept slots of the same
+        # rule never start at the same time.
+        is_kept = model.new_bool_var(f"is_kept_{i}")
+        model.add(is_kept == sum(takes_kept_slot[i]))
+        model.add(p.start_minutes >= frozen.minute).only_enforce_if(~is_kept)

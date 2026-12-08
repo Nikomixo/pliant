@@ -17,7 +17,8 @@ less important goal can never make a more important one worse.
 Given the previous schedule for the week, each pass also pays a cost for
 every event it moves (config.MOVE_COST), and a final pass moves as few
 events as possible. The differences are then listed with their causes
-(changes.py).
+(changes.py). Given the current time (`frozen_before`), nothing that has
+already started moves.
 """
 
 import time as clock
@@ -32,9 +33,11 @@ from app.changes import compare_schedules
 from app.config import MOVE_COST, TIME_LIMIT_SECONDS
 from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     WEEK_MINUTES,
+    Frozen,
     GoalParts,
     Placement,
     PreviousSlot,
+    add_frozen,
     add_session_goal,
     add_sleep,
     add_sleep_rhythm,
@@ -42,12 +45,20 @@ from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     spacing_score,
 )
 from app.priority import is_must, rank_goals
-from app.recurrence import Occurrence, expand_week, from_minutes, owner_rule_id, to_minutes
+from app.recurrence import (
+    Occurrence,
+    expand_week,
+    from_minutes,
+    occurs_on,
+    owner_rule_id,
+    to_minutes,
+)
 from app.schema import (
     Conflict,
     EventCategory,
     Facts,
     FixedEvent,
+    Override,
     Rule,
     ScheduledEvent,
     ScheduleResult,
@@ -75,20 +86,32 @@ def solve_week(
     week_start: date,
     facts: Facts,
     previous: ScheduleResult | None = None,
+    frozen_before: datetime | None = None,
 ) -> ScheduleResult:
     """Schedule every rule for the week starting Monday `week_start`.
 
     `previous` is the schedule the user has for this week now, if any.
     Events are then only moved when it is worth it, and the result lists
     what changed and why.
+
+    `frozen_before` is the current time: sleeps and sessions in `previous`
+    that started before it stay exactly as they were, nothing new is placed
+    before it, and an override may not change a shift that already started.
+    It needs `previous`, since otherwise the past is unknown.
     """
     check_previous(previous, week_start)
+    if frozen_before is not None and previous is None:
+        raise ValueError("frozen_before needs the previous schedule: the past is unknown without it")
+    check_overrides(rules)
     rule_ids = {r.id for r in rules}
     fixed = [r for r in rules if isinstance(r, FixedEvent)]
-    goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent)])
+    overrides = [r for r in rules if isinstance(r, Override)]
+    goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent | Override)])
     missing = find_missing_facts(fixed, facts)
 
-    occurrences = expand_week(fixed, week_start, facts.commute_minutes or 0)
+    occurrences = expand_week(fixed, week_start, facts.commute_minutes or 0, overrides)
+    if frozen_before is not None:
+        check_not_started(occurrences, rules, frozen_before, previous)
 
     # Fixed events cannot move, so an overlap can only be fixed by changing a
     # rule. Report which rules clash instead of handing CP-SAT a model that
@@ -101,13 +124,16 @@ def solve_week(
         )
 
     deadline = clock.monotonic() + TIME_LIMIT_SECONDS
-    built = build_model(occurrences, week_start, goals)
+    frozen = None
+    if frozen_before is not None:
+        frozen = frozen_past(previous, {g.id for g in goals}, to_minutes(frozen_before, week_start))
+    built = build_model(occurrences, week_start, goals, frozen)
     moves = None
     if previous is not None:
         moves = count_moves(built.model, built.placements, previous_slots(previous, rule_ids))
     snapshot, all_optimal = run_ranked_passes(built, goals, deadline, moves)
     if snapshot is None:
-        unmet += explain_unmet(occurrences, week_start, goals)
+        unmet += explain_unmet(occurrences, week_start, goals, frozen)
         return ScheduleResult(
             status="infeasible", week_start=week_start, unmet=tuple(unmet), missing_facts=missing,
         )
@@ -115,7 +141,8 @@ def solve_week(
     events = read_events(snapshot, week_start)
     changes = []
     if previous is not None:
-        changes = compare_schedules(previous.events, events, week_start, rule_ids)
+        fixed_ids = {r.id for r in fixed}
+        changes = compare_schedules(previous.events, events, week_start, rule_ids, fixed_ids)
     return ScheduleResult(
         status="optimal" if all_optimal else "feasible",
         week_start=week_start,
@@ -144,6 +171,66 @@ def usable_goals(goals: list[SoftGoal]) -> tuple[list[SoftGoal], list[UnmetGoal]
         ))
         goals = [g for g in goals if not isinstance(g, SleepRhythmRule)]
     return goals, unmet
+
+
+def check_overrides(rules: Sequence[Rule]) -> None:
+    """Raise if an override cannot apply: its rule is missing or is not a
+    fixed event, the rule has no occurrence on that date, its start equals
+    its (possibly kept) end time, or another override already changes the
+    same occurrence.
+
+    The storage and chat layer call this before saving an override, so the
+    user is asked again instead of an override being silently ignored.
+    """
+    by_id = {r.id: r for r in rules}
+    targeted = set()
+    for o in (r for r in rules if isinstance(r, Override)):
+        target = by_id.get(o.rule_id)
+        if target is None:
+            raise ValueError(f"override '{o.id}': there is no rule '{o.rule_id}'")
+        if not isinstance(target, FixedEvent):
+            raise ValueError(f"override '{o.id}': '{o.rule_id}' is not a fixed event")
+        if not occurs_on(target.recurrence, o.date):
+            raise ValueError(f"override '{o.id}': '{o.rule_id}' does not happen on {o.date}")
+        if o.start_time == (o.end_time or target.end_time):
+            # A start-only override that lands on the rule's end: 0 or 24 hours?
+            raise ValueError(f"override '{o.id}': the new start equals the end time")
+        if (o.rule_id, o.date) in targeted:
+            raise ValueError(f"override '{o.id}': '{o.rule_id}' on {o.date} already has an override")
+        targeted.add((o.rule_id, o.date))
+
+
+def check_not_started(
+    occurrences: list[Occurrence],
+    rules: Sequence[Rule],
+    frozen_before: datetime,
+    previous: ScheduleResult,
+) -> None:
+    """Raise if an override changes a shift that already started, or would
+    move its start into the past.
+
+    An override the previous schedule already shows is not a change, so it
+    passes even once its shift is under way.
+    """
+    overrides = {r.id: r for r in rules if isinstance(r, Override)}
+    fixed = {r.id: r for r in rules if isinstance(r, FixedEvent)}
+    shown = {e.override_id for e in previous.events if e.override_id}
+    for occ in occurrences:
+        if occ.override_id is None or occ.override_id in shown or occ.rule_id not in fixed:
+            continue  # commute blocks are checked through their shift
+        o = overrides[occ.override_id]
+        normal_start = datetime.combine(o.date, fixed[o.rule_id].start_time)
+        if min(normal_start, occ.start) < frozen_before:
+            raise ValueError(
+                f"override '{o.id}': '{o.rule_id}' on {o.date} has already started "
+                f"(or would start) before {frozen_before:%a %Y-%m-%d %H:%M}"
+            )
+
+
+def frozen_past(previous: ScheduleResult, goal_ids: set[str], minute: int) -> Frozen:
+    """The previous sleeps and sessions that started before `minute`."""
+    kept = [slot for slot in previous_slots(previous, goal_ids) if slot[1] < minute]
+    return Frozen(kept, minute)
 
 
 def check_previous(previous: ScheduleResult | None, week_start: date) -> None:
@@ -189,8 +276,10 @@ def find_conflicts(occurrences: list[Occurrence]) -> list[Conflict]:
         overlap_start = max(a.start, b.start)
         overlap_end = min(a.end, b.end)
         if overlap_start < overlap_end:
+            # An override that causes a clash is the rule to change, so it is
+            # named instead of the rule it overrides.
             conflicts.append(Conflict(
-                rule_ids=(a.rule_id, b.rule_id),
+                rule_ids=(a.override_id or a.rule_id, b.override_id or b.rule_id),
                 overlap_start=overlap_start,
                 overlap_end=overlap_end,
             ))
@@ -200,10 +289,13 @@ def find_conflicts(occurrences: list[Occurrence]) -> list[Conflict]:
 # --- Building the model ------------------------------------------------------
 
 def build_model(
-    occurrences: list[Occurrence], week_start: date, goals: list[SoftGoal]
+    occurrences: list[Occurrence],
+    week_start: date,
+    goals: list[SoftGoal],
+    frozen: Frozen | None = None,
 ) -> BuiltModel:
-    """Fixed events, every goal's events, one no-overlap, and `must` goals
-    turned into hard constraints."""
+    """Fixed events, every goal's events, one no-overlap, `must` goals
+    turned into hard constraints, and the past kept as it was."""
     model = cp_model.CpModel()
     placements, intervals = add_fixed_events(model, occurrences, week_start)
     penalties = {}
@@ -230,6 +322,8 @@ def build_model(
             model.add(parts[goal.id].penalty == 0)
 
     model.add_no_overlap(intervals)
+    if frozen is not None:
+        add_frozen(model, placements, frozen)
     return BuiltModel(model, placements, penalties)
 
 
@@ -249,7 +343,9 @@ def add_fixed_events(
         intervals.append(
             model.new_fixed_size_interval_var(start, size, f"interval_{occ.rule_id}_{i}")
         )
-        placements.append(Placement(occ.rule_id, occ.title, occ.category, start, size))
+        placements.append(Placement(
+            occ.rule_id, occ.title, occ.category, start, size, override_id=occ.override_id,
+        ))
     return placements, intervals
 
 
@@ -352,7 +448,10 @@ def take_snapshot(solver: cp_model.CpSolver, placements: list[Placement]) -> Sna
 # --- Explaining what cannot be met --------------------------------------------
 
 def explain_unmet(
-    occurrences: list[Occurrence], week_start: date, goals: list[SoftGoal]
+    occurrences: list[Occurrence],
+    week_start: date,
+    goals: list[SoftGoal],
+    frozen: Frozen | None = None,
 ) -> list[UnmetGoal]:
     """Why the hard parts of the goals cannot all hold.
 
@@ -375,7 +474,7 @@ def explain_unmet(
             needed = [goal, *sleep_rules]
         else:
             needed = [goal]
-        if not fits(occurrences, week_start, needed):
+        if not fits(occurrences, week_start, needed, frozen):
             alone_fails.append(UnmetGoal(rule_id=goal.id, reason=alone_reason(goal)))
     if alone_fails:
         return alone_fails
@@ -390,8 +489,17 @@ def explain_unmet(
     ]
 
 
-def fits(occurrences: list[Occurrence], week_start: date, goals: list[SoftGoal]) -> bool:
-    built = build_model(occurrences, week_start, goals)
+def fits(
+    occurrences: list[Occurrence],
+    week_start: date,
+    goals: list[SoftGoal],
+    frozen: Frozen | None = None,
+) -> bool:
+    # The past only constrains the goals being tried.
+    if frozen is not None:
+        ids = {g.id for g in goals}
+        frozen = Frozen([s for s in frozen.kept if s[0] in ids], frozen.minute)
+    built = build_model(occurrences, week_start, goals, frozen)
     status = make_solver(2.0).solve(built.model)
     return status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
 
@@ -421,5 +529,6 @@ def read_events(snapshot: Snapshot, week_start: date) -> list[ScheduledEvent]:
             continue  # e.g. the wrapped copy of a sleep that ended by Sunday midnight
         events.append(ScheduledEvent(
             rule_id=p.rule_id, title=p.title, category=p.category, start=start, end=end,
+            override_id=p.override_id,
         ))
     return sorted(events, key=lambda e: (e.start, e.rule_id))
