@@ -19,8 +19,13 @@ every event it moves (config.MOVE_COST), and a final pass moves as few
 events as possible. The differences are then listed with their causes
 (changes.py). Given the current time (`frozen_before`), nothing that has
 already started moves.
+
+A Pause takes its rules out for a date range (pauses.py): paused fixed
+occurrences are not expanded, and a paused session goal places fewer
+sessions, none on a paused day.
 """
 
+import math
 import time as clock
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -32,7 +37,9 @@ from ortools.sat.python import cp_model
 from app.changes import compare_schedules
 from app.config import MOVE_COST, TIME_LIMIT_SECONDS
 from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
+    DAY_SLOTS,
     WEEK_MINUTES,
+    Blocked,
     Frozen,
     GoalParts,
     Placement,
@@ -44,8 +51,10 @@ from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     count_moves,
     spacing_score,
 )
+from app.pauses import check_pauses, paused_days, paused_reports, scaled_count
 from app.priority import is_must, rank_goals
 from app.recurrence import (
+    DAYS_PER_WEEK,
     Occurrence,
     expand_week,
     from_minutes,
@@ -59,9 +68,11 @@ from app.schema import (
     Facts,
     FixedEvent,
     Override,
+    Pause,
     Rule,
     ScheduledEvent,
     ScheduleResult,
+    SLOT_MINUTES,
     SessionGoal,
     SleepRhythmRule,
     SleepRule,
@@ -98,20 +109,32 @@ def solve_week(
     that started before it stay exactly as they were, nothing new is placed
     before it, and an override may not change a shift that already started.
     It needs `previous`, since otherwise the past is unknown.
+
+    Pauses in `rules` take their rules out for their dates; what they do to
+    this week is reported in `paused`.
     """
     check_previous(previous, week_start)
     if frozen_before is not None and previous is None:
         raise ValueError("frozen_before needs the previous schedule: the past is unknown without it")
     check_overrides(rules)
+    check_pauses(rules)
     rule_ids = {r.id for r in rules}
     fixed = [r for r in rules if isinstance(r, FixedEvent)]
     overrides = [r for r in rules if isinstance(r, Override)]
-    goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent | Override)])
+    pauses = [r for r in rules if isinstance(r, Pause)]
+    goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent | Override | Pause)])
     missing = find_missing_facts(fixed, facts)
 
-    occurrences = expand_week(fixed, week_start, facts.commute_minutes or 0, overrides)
+    occurrences = expand_week(fixed, week_start, facts.commute_minutes or 0, overrides, pauses)
     if frozen_before is not None:
         check_not_started(occurrences, rules, frozen_before, previous)
+        check_pauses_not_started(fixed, pauses, week_start, frozen_before, previous)
+
+    frozen = None
+    if frozen_before is not None:
+        frozen = frozen_past(previous, {g.id for g in goals}, to_minutes(frozen_before, week_start))
+    goals, blocked, counts = plan_sessions(goals, pauses, week_start, frozen)
+    paused = tuple(paused_reports(rules, week_start, counts))
 
     # Fixed events cannot move, so an overlap can only be fixed by changing a
     # rule. Report which rules clash instead of handing CP-SAT a model that
@@ -120,29 +143,29 @@ def solve_week(
     if conflicts:
         return ScheduleResult(
             status="infeasible", week_start=week_start, conflicts=tuple(conflicts),
-            unmet=tuple(unmet), missing_facts=missing,
+            unmet=tuple(unmet), missing_facts=missing, paused=paused,
         )
 
     deadline = clock.monotonic() + TIME_LIMIT_SECONDS
-    frozen = None
-    if frozen_before is not None:
-        frozen = frozen_past(previous, {g.id for g in goals}, to_minutes(frozen_before, week_start))
-    built = build_model(occurrences, week_start, goals, frozen)
+    built = build_model(occurrences, week_start, goals, frozen, blocked)
     moves = None
     if previous is not None:
         moves = count_moves(built.model, built.placements, previous_slots(previous, rule_ids))
     snapshot, all_optimal = run_ranked_passes(built, goals, deadline, moves)
     if snapshot is None:
-        unmet += explain_unmet(occurrences, week_start, goals, frozen)
+        unmet += explain_unmet(occurrences, week_start, goals, frozen, blocked)
         return ScheduleResult(
             status="infeasible", week_start=week_start, unmet=tuple(unmet), missing_facts=missing,
+            paused=paused,
         )
 
     events = read_events(snapshot, week_start)
     changes = []
     if previous is not None:
         fixed_ids = {r.id for r in fixed}
-        changes = compare_schedules(previous.events, events, week_start, rule_ids, fixed_ids)
+        changes = compare_schedules(
+            previous.events, events, week_start, rule_ids, fixed_ids, pauses,
+        )
     return ScheduleResult(
         status="optimal" if all_optimal else "feasible",
         week_start=week_start,
@@ -150,6 +173,7 @@ def solve_week(
         unmet=tuple(unmet),
         missing_facts=missing,
         changes=tuple(changes),
+        paused=paused,
     )
 
 
@@ -233,6 +257,78 @@ def frozen_past(previous: ScheduleResult, goal_ids: set[str], minute: int) -> Fr
     return Frozen(kept, minute)
 
 
+def check_pauses_not_started(
+    fixed: list[FixedEvent],
+    pauses: list[Pause],
+    week_start: date,
+    frozen_before: datetime,
+    previous: ScheduleResult,
+) -> None:
+    """Raise if a pause takes out a fixed occurrence that already started.
+
+    A pause the previous schedule already shows (the occurrence is not in
+    it) is not a change, so it passes.
+    """
+    shown = {(e.rule_id, e.start) for e in previous.events}
+    for pause in pauses:
+        for event in (e for e in fixed if e.id in pause.rule_ids):
+            for offset in range(-1, DAYS_PER_WEEK):
+                day = week_start + timedelta(days=offset)
+                start = datetime.combine(day, event.start_time)
+                if (
+                    pause.covers(day) and occurs_on(event.recurrence, day)
+                    and start < frozen_before and (event.id, start) in shown
+                ):
+                    raise ValueError(
+                        f"pause '{pause.id}': '{event.id}' on {day} has already started "
+                        f"before {frozen_before:%a %Y-%m-%d %H:%M}"
+                    )
+
+
+def plan_sessions(
+    goals: list[SoftGoal], pauses: list[Pause], week_start: date, frozen: Frozen | None
+) -> tuple[list[SoftGoal], dict[str, Blocked], dict[str, int]]:
+    """Fit each session goal to its paused days this week.
+
+    Returns the goals (a paused session goal with its count for this week,
+    and left out if that is 0), the slot ranges each may not start in, and
+    the count of every paused session goal. The past stays as it was: only
+    the part of a paused day after the frozen minute is blocked, and the
+    count never drops below the sessions already done.
+    """
+    planned, blocked, counts = [], {}, {}
+    for goal in goals:
+        days = paused_days(pauses, goal.id, week_start) if isinstance(goal, SessionGoal) else []
+        if not days:
+            planned.append(goal)
+            continue
+        done = len([s for s in frozen.kept if s[0] == goal.id]) if frozen else 0
+        counts[goal.id] = max(scaled_count(goal.min_sessions_per_week, len(days)), done)
+        blocked[goal.id] = blocked_slots(days, week_start, frozen)
+        if counts[goal.id] > 0:
+            # model_copy skips validation, which would refuse a count below
+            # the goal's own; this copy only lives for this week's model.
+            planned.append(goal.model_copy(update={"min_sessions_per_week": counts[goal.id]}))
+    return planned, blocked, counts
+
+
+def blocked_slots(days: list[date], week_start: date, frozen: Frozen | None) -> Blocked:
+    """The paused days as merged slot ranges, minus the frozen past."""
+    first_free = math.ceil(frozen.minute / SLOT_MINUTES) if frozen else 0
+    ranges = []
+    for day in days:
+        index = (day - week_start).days
+        start = max(index * DAY_SLOTS, first_free)
+        end = (index + 1) * DAY_SLOTS
+        if start >= end:
+            continue  # the whole day is already in the past
+        if ranges and ranges[-1][1] == start:
+            ranges[-1] = (ranges[-1][0], end)
+        else:
+            ranges.append((start, end))
+    return ranges
+
+
 def check_previous(previous: ScheduleResult | None, week_start: date) -> None:
     """The previous schedule must be for this same week, or the comparison
     would report nonsense changes."""
@@ -293,9 +389,11 @@ def build_model(
     week_start: date,
     goals: list[SoftGoal],
     frozen: Frozen | None = None,
+    blocked: dict[str, Blocked] | None = None,
 ) -> BuiltModel:
     """Fixed events, every goal's events, one no-overlap, `must` goals
-    turned into hard constraints, and the past kept as it was."""
+    turned into hard constraints, and the past kept as it was. `blocked`
+    holds the slot ranges each session goal may not start in (paused days)."""
     model = cp_model.CpModel()
     placements, intervals = add_fixed_events(model, occurrences, week_start)
     penalties = {}
@@ -304,7 +402,7 @@ def build_model(
     sleep_parts = None
     for goal in goals:
         if isinstance(goal, SessionGoal):
-            parts[goal.id] = add_session_goal(model, goal)
+            parts[goal.id] = add_session_goal(model, goal, (blocked or {}).get(goal.id, ()))
         elif isinstance(goal, SleepRule):
             parts[goal.id] = sleep_parts = add_sleep(model, goal)
     for goal in goals:
@@ -452,6 +550,7 @@ def explain_unmet(
     week_start: date,
     goals: list[SoftGoal],
     frozen: Frozen | None = None,
+    blocked: dict[str, Blocked] | None = None,
 ) -> list[UnmetGoal]:
     """Why the hard parts of the goals cannot all hold.
 
@@ -474,7 +573,7 @@ def explain_unmet(
             needed = [goal, *sleep_rules]
         else:
             needed = [goal]
-        if not fits(occurrences, week_start, needed, frozen):
+        if not fits(occurrences, week_start, needed, frozen, blocked):
             alone_fails.append(UnmetGoal(rule_id=goal.id, reason=alone_reason(goal)))
     if alone_fails:
         return alone_fails
@@ -494,12 +593,13 @@ def fits(
     week_start: date,
     goals: list[SoftGoal],
     frozen: Frozen | None = None,
+    blocked: dict[str, Blocked] | None = None,
 ) -> bool:
     # The past only constrains the goals being tried.
     if frozen is not None:
         ids = {g.id for g in goals}
         frozen = Frozen([s for s in frozen.kept if s[0] in ids], frozen.minute)
-    built = build_model(occurrences, week_start, goals, frozen)
+    built = build_model(occurrences, week_start, goals, frozen, blocked)
     status = make_solver(2.0).solve(built.model)
     return status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
 
