@@ -10,6 +10,7 @@ from app.schema import (
     FixedEvent,
     GoalCategory,
     Importance,
+    Override,
     Recurrence,
     Rule,
     ScheduleResult,
@@ -227,3 +228,27 @@ def test_change_times_must_match_its_kind():
         Change(kind="added", before_start=at, before_end=at + timedelta(hours=1), **common)
     with pytest.raises(ValidationError):
         Change(kind="moved", after_start=at, after_end=at + timedelta(hours=1), **common)
+
+
+def make_override(**overrides) -> Override:
+    fields = dict(id="late", rule_id="e1", date=date(2026, 12, 16),
+                  start_time=time(21), end_time=time(9, 30))
+    fields.update(overrides)
+    return Override(**fields)
+
+
+def test_override_may_cross_midnight():
+    assert make_override().duration == timedelta(hours=12, minutes=30)
+
+
+def test_override_start_and_end_must_differ():
+    with pytest.raises(ValidationError):
+        make_override(end_time=time(21))
+
+
+def test_rule_union_accepts_overrides():
+    rule = TypeAdapter(Rule).validate_python({
+        "kind": "override", "id": "late", "rule_id": "shift", "date": "2026-12-16",
+        "start_time": "21:00", "end_time": "09:30",
+    })
+    assert isinstance(rule, Override)
