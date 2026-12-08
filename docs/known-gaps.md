@@ -3,8 +3,9 @@
 Shortcomings of the solver after milestone 7, found by reviewing the code and
 milestone findings and by printing two consecutive weeks (2026-12-14 and
 2026-12-21) for every reference scenario. Ordered by severity within each
-group. Remove an entry when it is fixed, and name the milestone that fixed it
-in that milestone's plan.
+group. When an entry is fixed, move it to "Fixed so far" and name the
+milestone that fixed it in that milestone's plan. Numbers never change, so a
+number always means the same gap.
 
 Fixed so far: weeks solved in isolation did not join up, and scenario 7
 differed between weeks without explanation (both milestone 8).
@@ -32,11 +33,15 @@ differed between weeks without explanation (both milestone 8).
 
 ## Schedule quality
 
-6. **Odd hours.** Nothing says when the user is awake or prefers to exercise,
-   so a workout can land at Monday 3:00 AM (milestone 4, finding 5).
+6. **Optional preferred time windows for goals (for users on other
+   schedules).** Low priority; no milestone planned. Not a defect: the
+   solver treats all time outside sleep and fixed events as awake time, which
+   suits the reference user, who works nights (exercise at 2 to 4 AM is
+   normal for them). A user on a day schedule might want to say "exercise
+   in the afternoon" (milestone 4, finding 5).
 7. **No buffers around sleep.** Sleep can end the minute the commute starts;
    there is no time to wake up, get ready, or wind down (milestone 3,
-   finding 2).
+   finding 2). Planned: user-supplied buffers, milestone 9.
 8. **One sleep a day.** No naps or split sleep, which matters for night-shift
    recovery.
 9. **Sessions are exactly the minimum.** "At least four, at least one hour"
@@ -54,3 +59,7 @@ differed between weeks without explanation (both milestone 8).
     week was planned, the next week must be re-solved with `last_week` set to
     the new week and `previous` set to its old schedule. Nothing does this
     automatically until weeks are stored (milestone 8, section 5).
+13. **No travel to appointments.** Only work shifts get a commute. A trip to
+    an appointment or a meetup should be its own calendar block, like the
+    work commute, with its length stored as a fact. Separate from buffers,
+    which are free time and produce no event (milestone 9).

@@ -83,7 +83,7 @@ No new dependencies. No config changes.
 - Asking which goal wins and storing the answer (see 4).
 - Reporting a sleep shortfall caused by fixed events alone.
 - More or longer sessions than the minimum ("at least four" still schedules exactly four when they fit).
-- The general `Modify` rule (milestone 9, outlined in `docs/milestone-6-plan.md`).
+- The general `Modify` rule (milestone 10, outlined in `docs/milestone-6-plan.md`).
 
 ## Findings
 
