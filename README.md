@@ -34,8 +34,23 @@ A local HTTP API over the store and the planner (milestone 11). From the `backen
 ..\.venv\Scripts\python -m app.main
 ```
 
-It serves on `http://127.0.0.1:8000` (port from `PLIANT_PORT`), with interactive docs at `/docs`. The database file comes from `PLIANT_DB` (default `backend/data/pliant.db`).
+It serves on `http://127.0.0.1:8000`, with interactive docs at `http://127.0.0.1:8000/docs`. Stop it with Ctrl+C.
 
-> **Local only. There is no authentication.** The server binds to 127.0.0.1 and has no setting to change that. Anyone who can reach the port can read and change the calendar, so authentication (and HTTPS) must be added before it is exposed beyond this machine.
+> **Local only. There is no authentication.** The server binds to 127.0.0.1 and has no setting to change that. Anyone who can reach the port can read and change the calendar, so authentication (and HTTPS) must be added before it is exposed beyond this machine ([known gap 14](docs/known-gaps.md)).
 
-Times are local wall-clock times without an offset (`2026-12-08T12:00:00`). Time zones and daylight saving time are not handled yet. Every change can be previewed (`POST /changes/preview`, saves nothing) before it is applied (`POST /changes`). Errors and their codes are listed in [docs/milestone-11-plan.md](docs/milestone-11-plan.md), section 5.
+### Settings
+
+Read from the environment; `.env` in the repo root fills in anything unset (see `.env.example`).
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `PLIANT_DB` | `backend/data/pliant.db` | The SQLite database file. The folder is created if missing and ignored by git. Tests always use a temporary file. |
+| `PLIANT_PORT` | `8000` | The API's port. The host is always `127.0.0.1`. |
+| `ANTHROPIC_API_KEY` | — | Not used yet; for the LLM layer. Never commit it. |
+
+### Using it
+
+- **Times** are the user's local wall-clock time without an offset (`2026-12-08T12:00:00`). A time with an offset or `Z` is refused: time zones and daylight saving time are not handled yet.
+- **Every write sends `base_revision`**, the latest revision the caller has seen (`GET /health` shows it). If someone else saved a change in between, the answer is `409 stale_revision`.
+- **Preview before applying:** `POST /changes/preview` saves nothing and returns the new weeks, the changes with their causes, and a `fingerprint`. Send that fingerprint with `POST /changes` so the change is saved only if it still gives what was previewed.
+- **Errors** all have the shape `{"error": {"code", "message", "details"}}`. The codes are listed in [docs/milestone-11-plan.md](docs/milestone-11-plan.md), section 5, and defined in `backend/app/api_models.py`.
