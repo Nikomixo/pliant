@@ -98,6 +98,6 @@ pliant/
   frontend/               # later
   docs/
     milestone-N-plan.md   # one plan per milestone, with findings
-    capabilities.md known-gaps.md roadmap.md time-model.md
+    capabilities.md known-gaps.md roadmap.md rubric.md time-model.md
     design/architecture.md
 ```
