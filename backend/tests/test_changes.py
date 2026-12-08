@@ -19,7 +19,7 @@ def event(rule_id, day, start_hour, end_hour, category=EventCategory.SLEEP, titl
 
 
 def compare(before, after, rule_ids=("sleep", "exercise", "doctor", "shift")):
-    return compare_schedules(before, after, WEEK, set(rule_ids))
+    return compare_schedules(before, after, WEEK, set(rule_ids), fixed_ids={"doctor", "shift"})
 
 
 def test_identical_schedules_have_no_changes():
@@ -110,3 +110,30 @@ def test_commute_of_a_deleted_shift_names_the_shift():
 def test_events_starting_before_the_week_are_not_compared():
     carried_in = event("sleep", 13, 20, 23)  # Sunday before the week
     assert compare([carried_in], []) == []
+
+
+def shift_event(day, start_hour, end_hour, override_id=None, rule_id="shift"):
+    return event(rule_id, day, start_hour, end_hour, EventCategory.WORK).model_copy(
+        update={"override_id": override_id}
+    )
+
+
+def test_overridden_shift_and_its_commute_name_the_override():
+    before = [shift_event(16, 19, 23), shift_event(16, 18, 19, rule_id="shift:commute")]
+    after = [shift_event(16, 21, 23, "late"), shift_event(16, 20, 21, "late", rule_id="shift:commute")]
+    changes = compare(before, after)
+    assert [c.caused_by for c in changes] == [("late",), ("late",)]
+
+
+def test_a_fixed_event_never_blames_what_overlaps_its_old_slot():
+    # The doctor moved; the sleep that took its old slot is not the cause.
+    before = [event("doctor", 15, 10, 11, EventCategory.APPOINTMENT), event("sleep", 15, 12, 20)]
+    after = [event("doctor", 15, 13, 14, EventCategory.APPOINTMENT), event("sleep", 15, 9, 13)]
+    doctor = next(c for c in compare(before, after) if c.rule_id == "doctor")
+    assert doctor.caused_by == ("doctor",)
+
+
+def test_removed_override_is_named_when_a_shift_returns_to_normal():
+    [change] = compare([shift_event(16, 21, 23, "late")], [shift_event(16, 19, 23)])
+    assert change.caused_by == ("late",)
+    assert "no longer applies" in change.reason

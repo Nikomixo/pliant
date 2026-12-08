@@ -3,11 +3,15 @@
 Plain Python with no solver and no LLM: the facts behind an explanation come
 from the schedules themselves. The chat layer only phrases them.
 
-Cause rule: a moved or resized event names a cause only when its old slot
-now overlaps an event that is new or moved in the new schedule. That event's
-rule is the cause. This chains naturally: a session pushed out by a moved
-sleep names the sleep, whose own change names what pushed it. If nothing
-new overlaps the old slot, the event moved to re-balance the week.
+Cause rules for a moved or resized event:
+- A fixed event (work, appointment, and the commute around work) moves
+  because a rule told it to. It names the override that set its new times
+  (or the override that was removed), otherwise its own rule.
+- A solver-placed event (sleep, exercise) names a cause only when its old
+  slot now overlaps an event that is new or moved in the new schedule. That
+  event's rule is the cause. This chains naturally: a session pushed out by
+  a moved sleep names the sleep, whose own change names what pushed it. If
+  nothing new overlaps the old slot, it moved to re-balance the week.
 """
 
 from collections import defaultdict
@@ -25,11 +29,13 @@ def compare_schedules(
     after: Sequence[ScheduledEvent],
     week_start: date,
     rule_ids: Collection[str],
+    fixed_ids: Collection[str] = (),
 ) -> list[Change]:
     """Every difference between `before` and `after`, with its cause.
 
     `rule_ids` are the rules that exist now, so a removed event can say
-    whether its rule was deleted. Only events that start inside the week are
+    whether its rule was deleted. `fixed_ids` are the fixed-event rules
+    among them (commutes belong to their shift's rule). Only events that start inside the week are
     compared: anything starting earlier is last week's (or a copy of this
     week's last sleep) and would be reported twice.
     """
@@ -44,7 +50,7 @@ def compare_schedules(
 
     changes = [_added(e) for e in added]
     changes += [_removed(e, rule_ids) for e in removed]
-    changes += [_changed(old, new, arrivals) for old, new in pairs]
+    changes += [_changed(old, new, arrivals, fixed_ids) for old, new in pairs]
     return sorted(changes, key=_sort_key)
 
 
@@ -96,24 +102,49 @@ def _removed(event: ScheduledEvent, rule_ids: Collection[str]) -> Change:
     )
 
 
-def _changed(old: ScheduledEvent, new: ScheduledEvent, arrivals: list[ScheduledEvent]) -> Change:
-    blockers = [
-        e for e in arrivals
-        if e is not new and e.start < old.end and old.start < e.end
-    ]
-    if blockers:
-        names = " and ".join(f"{e.title} ({e.start:%a %H:%M}-{e.end:%H:%M})" for e in blockers)
-        reason = f"{names} now occupies its old time"
+def _changed(
+    old: ScheduledEvent,
+    new: ScheduledEvent,
+    arrivals: list[ScheduledEvent],
+    fixed_ids: Collection[str],
+) -> Change:
+    if new.override_id or old.override_id or owner_rule_id(new.rule_id) in fixed_ids:
+        caused_by, reason = _fixed_cause(old, new)
     else:
-        reason = REBALANCED
+        caused_by, reason = _overlap_cause(old, new, arrivals)
     return Change(
         kind="moved" if new.start != old.start else "resized",
         **_identity(new),
         before_start=old.start, before_end=old.end,
         after_start=new.start, after_end=new.end,
-        caused_by=tuple(sorted({owner_rule_id(e.rule_id) for e in blockers})),
+        caused_by=caused_by,
         reason=reason,
     )
+
+
+def _fixed_cause(old: ScheduledEvent, new: ScheduledEvent) -> tuple[tuple[str, ...], str]:
+    """Why a fixed event changed: the rule (or override) that sets its times."""
+    if new.override_id:
+        return (new.override_id,), f"override '{new.override_id}' sets new times"
+    if old.override_id:
+        return (old.override_id,), f"override '{old.override_id}' no longer applies"
+    owner = owner_rule_id(new.rule_id)
+    return (owner,), f"rule '{owner}' now has different times"
+
+
+def _overlap_cause(
+    old: ScheduledEvent, new: ScheduledEvent, arrivals: list[ScheduledEvent]
+) -> tuple[tuple[str, ...], str]:
+    """Why a solver-placed event moved: what now sits in its old slot."""
+    blockers = [
+        e for e in arrivals
+        if e is not new and e.start < old.end and old.start < e.end
+    ]
+    if not blockers:
+        return (), REBALANCED
+    names = " and ".join(f"{e.title} ({e.start:%a %H:%M}-{e.end:%H:%M})" for e in blockers)
+    caused_by = tuple(sorted({owner_rule_id(e.rule_id) for e in blockers}))
+    return caused_by, f"{names} now occupies its old time"
 
 
 def _slot(event: ScheduledEvent) -> tuple[datetime, datetime]:
