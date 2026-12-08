@@ -50,29 +50,48 @@ def occurrence_on(event: FixedEvent, day: date) -> Occurrence:
     return Occurrence(event.id, event.title, event.category, start, start + event.duration)
 
 
-def expand_week(events: list[FixedEvent], week_start: date) -> list[Occurrence]:
-    """All occurrences that overlap the week starting Monday `week_start`.
+def commute_blocks(work: Occurrence, commute_minutes: int) -> list[Occurrence]:
+    """The trip to work right before a shift and the trip home right after."""
+    trip = timedelta(minutes=commute_minutes)
+    rule_id = f"{work.rule_id}:commute"
+    return [
+        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.start - trip, work.start),
+        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.end, work.end + trip),
+    ]
 
-    The day before the week is checked too, because an overnight event that
-    starts Sunday night still occupies Monday morning. One day back is enough:
-    the schema guarantees a fixed event lasts less than 24 hours.
+
+def expand_week(
+    events: list[FixedEvent], week_start: date, commute_minutes: int = 0
+) -> list[Occurrence]:
+    """All occurrences that overlap the week starting Monday `week_start`,
+    plus a commute block before and after every work occurrence.
+
+    Days from the Sunday before to the Monday after are checked, then
+    anything outside the week is dropped:
+    - an overnight event that starts Sunday night still occupies Monday morning
+    - a shift early next Monday can have its trip to work late this Sunday
+    One day each side is enough: a fixed event lasts less than 24 hours and a
+    commute is at most a few hours.
     """
     if week_start.weekday() != Weekday.MON:
         raise ValueError(f"week_start must be a Monday, got {week_start:%A %Y-%m-%d}")
 
-    window_start = datetime.combine(week_start, time.min)
-    window_end = window_start + timedelta(days=DAYS_PER_WEEK)
-
-    occurrences = []
-    for offset in range(-1, DAYS_PER_WEEK):
+    candidates = []
+    for offset in range(-1, DAYS_PER_WEEK + 1):
         day = week_start + timedelta(days=offset)
         for event in events:
-            if not occurs_on(event.recurrence, day):
-                continue
-            occ = occurrence_on(event, day)
-            if occ.end > window_start and occ.start < window_end:
-                occurrences.append(occ)
-    return sorted(occurrences, key=lambda o: (o.start, o.rule_id))
+            if occurs_on(event.recurrence, day):
+                candidates.append(occurrence_on(event, day))
+
+    if commute_minutes > 0:
+        work = [o for o in candidates if o.category == EventCategory.WORK]
+        for occ in work:
+            candidates.extend(commute_blocks(occ, commute_minutes))
+
+    window_start = datetime.combine(week_start, time.min)
+    window_end = window_start + timedelta(days=DAYS_PER_WEEK)
+    in_week = [o for o in candidates if o.end > window_start and o.start < window_end]
+    return sorted(in_week, key=lambda o: (o.start, o.rule_id))
 
 
 def to_minutes(moment: datetime, week_start: date) -> int:

@@ -1,4 +1,4 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -85,3 +85,50 @@ def test_minute_conversion_round_trips():
     assert minutes == 5 * 24 * 60 + 19 * 60
     assert from_minutes(minutes, ANCHOR_WEEK) == moment
     assert to_minutes(datetime(2026, 12, 6, 22, 0), ANCHOR_WEEK) == -120
+
+
+# --- Commute blocks (milestone 2) ---
+
+def test_commute_blocks_surround_each_shift(scenario1_rules):
+    occs = expand_week(scenario1_rules, ANCHOR_WEEK, commute_minutes=30)
+    shifts = [o for o in occs if o.category == EventCategory.WORK]
+    commutes = [o for o in occs if o.category == EventCategory.COMMUTE]
+    assert len(commutes) == 2 * len(shifts) == 8
+    commute_spans = {(c.start, c.end) for c in commutes}
+    for s in shifts:
+        assert (s.start - timedelta(minutes=30), s.start) in commute_spans
+        assert (s.end, s.end + timedelta(minutes=30)) in commute_spans
+
+
+def test_no_commute_blocks_when_commute_is_zero(scenario1_rules):
+    occs = expand_week(scenario1_rules, ANCHOR_WEEK, commute_minutes=0)
+    assert all(o.category == EventCategory.WORK for o in occs)
+
+
+def test_commute_only_added_for_work():
+    dentist = FixedEvent(
+        id="dentist",
+        title="Dentist",
+        category=EventCategory.APPOINTMENT,
+        start_time=time(10, 0),
+        end_time=time(11, 0),
+        recurrence=Recurrence(weekdays={Weekday.TUE}),
+    )
+    occs = expand_week([dentist], ANCHOR_WEEK, commute_minutes=30)
+    assert [o.rule_id for o in occs] == ["dentist"]
+
+
+def test_commute_for_next_monday_shift_lands_this_sunday():
+    early_monday = FixedEvent(
+        id="early",
+        title="Early shift",
+        category=EventCategory.WORK,
+        start_time=time(0, 15),
+        end_time=time(8, 0),
+        recurrence=Recurrence(weekdays={Weekday.MON}, anchor=date(2026, 12, 14)),
+    )
+    occs = expand_week([early_monday], ANCHOR_WEEK, commute_minutes=30)
+    # The shift itself is next week; only its trip to work is in this week.
+    assert [(o.category, o.start, o.end) for o in occs] == [
+        (EventCategory.COMMUTE, datetime(2026, 12, 13, 23, 45), datetime(2026, 12, 14, 0, 15)),
+    ]
