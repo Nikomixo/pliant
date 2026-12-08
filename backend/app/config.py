@@ -39,8 +39,10 @@ MOVE_COST: dict[GoalCategory, int | None] = {
     # an hour closer in total.
     GoalCategory.SLEEP_RHYTHM: 4,
     # The spacing penalty is sum((count * gap - week)^2) with gaps in slots
-    # (see goals.spacing_penalty). With 4 sessions, one session 3 hours from
-    # its ideal spot costs 2 * (4 * 12)^2 = 4608. A move must fix at least
-    # that much unevenness.
-    GoalCategory.EXERCISE_SPACING: 4608,
+    # (see goals.spacing_penalty). With 4 sessions, one session a full day
+    # (96 slots) from its ideal spot costs 2 * (4 * 96)^2 = 294912. A move
+    # must fix at least that much unevenness. Milestone 5 showed that a much
+    # lower rate (3 or 8 hours) lets one forced move set off several
+    # "re-balancing" moves of unrelated sessions.
+    GoalCategory.EXERCISE_SPACING: 294912,
 }
