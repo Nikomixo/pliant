@@ -1,6 +1,6 @@
 # Milestone 3: sleep (scenario 3) and goal priority
 
-Status: approved.
+Status: done (commits `1100c33` to `bc434db`). See "Findings" at the end.
 
 **Scenario 3:** at least 6 hours of sleep, ideally 8. On days off, don't flip the sleep schedule unless strictly necessary.
 
@@ -99,3 +99,13 @@ No new dependencies.
 ## Out of scope
 
 Naps or split sleep, wind-down buffers, `flip` on days off, the penalty for moving events between re-plans (scenario 4), soft exercise count (scenario 7).
+
+## Findings
+
+Things learned while building this milestone that later milestones need to handle.
+
+1. **Without a movement penalty, unaffected sleeps can still move.** In the anchor week, any usual bedtime from 08:00 to 10:30 is equally good (home at 08:00, leave for work at 18:30). With no appointment the solver picks 08:00. With the Tuesday 10:00 appointment it picks 10:30 for the whole week, so Tuesday only has to move 30 minutes. Within that week only Tuesday is off-rhythm, which is what the test checks. Compared with the week before the appointment, though, every sleep moved. Scenario 4's movement penalty is what keeps unaffected events where they were.
+2. **Sleep can end exactly when the commute starts.** Back-to-back is allowed, so the 10:30 bedtime above ends at 18:30, the moment the user leaves for work. A buffer for waking up and getting ready (and winding down before sleep) is out of scope here but will be needed.
+3. **Ties are broken by later passes.** Exercise is optimized after sleep is locked in, and may pick a different bedtime among equally good ones (09:00 instead of 08:00 with exercise added). Sleep length and rhythm are never made worse, as the tests check.
+4. **The `unmet` list replaces plain ids.** `ScheduleResult.unmet` holds each goal with its reason; `unmet_goals` is a read-only list of their ids so the milestone 2 tests stay unchanged.
+5. **Goal model code moved to `goals.py`.** `solver.py` now coordinates (rule checks, model building, ranked passes, explanations), and `goals.py` holds the CP-SAT pieces for sessions and sleep.
