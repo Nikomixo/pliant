@@ -30,7 +30,7 @@ from app.solver.pauses import check_pauses
 from app.core.recurrence import DAYS_PER_WEEK
 from app.core.schema import Conflict, Facts, JoinProblem, Rule, ScheduleResult, UnmetGoal
 from app.solver.solver import check_buffers, check_overrides, solve_week
-from app.storage import RULE, Store
+from app.store.storage import RULE, Store
 
 WEEK = timedelta(days=DAYS_PER_WEEK)
 

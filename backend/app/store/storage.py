@@ -31,7 +31,7 @@ from app.core.schema import Facts, Rule, ScheduleResult
 SCHEMA_VERSION = 1
 
 # Default database file. Override with the PLIANT_DB environment variable.
-DEFAULT_PATH = Path(__file__).resolve().parent.parent / "data" / "pliant.db"
+DEFAULT_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "pliant.db"
 
 RULE = TypeAdapter(Rule)
 

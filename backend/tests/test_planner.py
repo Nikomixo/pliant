@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.core.config import MAX_PLANNED_WEEKS
-from app.planner import (
+from app.store.planner import (
     InvalidChange,
     NotPlannable,
     StaleRevision,
@@ -33,7 +33,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.storage import Store
+from app.store.storage import Store
 from conftest import THIS_SATURDAY, shift
 from test_scenario4 import leads_to
 

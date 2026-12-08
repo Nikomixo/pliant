@@ -18,8 +18,6 @@ LAYER_FOLDERS = {"core", "solver", "store", "api", "llm"}
 
 # Modules still directly in app/, not yet moved into their layer's folder.
 LAYER_OF = {
-    "storage": "store",
-    "planner": "store",
     "api_models": "api",
     "main": "api",
 }
@@ -166,6 +164,8 @@ def test_known_exceptions_still_exist():
 @pytest.fixture
 def fake_app(tmp_path, monkeypatch):
     monkeypatch.setattr(__import__(__name__), "APP", tmp_path)
+    for folder in LAYER_FOLDERS:  # the layer folders exist, as in app
+        (tmp_path / folder).mkdir()
     return tmp_path
 
 
@@ -177,9 +177,9 @@ def write(folder: Path, name: str, source: str) -> None:
 
 @pytest.mark.parametrize("module, source, expected", [
     ("llm_chat", "from app.solver.solver import solve_week\n", "llm_chat (llm) imports solver.solver (solver)"),
-    ("llm.prompts", "from app import planner\n", "llm.prompts (llm) imports planner (store)"),
+    ("llm.prompts", "from app.store import planner\n", "llm.prompts (llm) imports store.planner (store)"),
     ("llm_chat", "import ortools\n", "only the solver layer"),
-    ("core.schema", "from app.storage import Store\n", "core.schema (core) imports storage (store)"),
+    ("core.schema", "from app.store.storage import Store\n", "core.schema (core) imports store.storage (store)"),
     ("main", "from app.solver.goals import x\n", "main (api) imports solver.goals (solver)"),
     ("solver.goals", "from fastapi import FastAPI\n", "only the api layer"),
 ])
@@ -191,8 +191,8 @@ def test_a_forbidden_import_is_caught(fake_app, module, source, expected):
 
 @pytest.mark.parametrize("module, source", [
     ("llm_chat", "from app.api_models import ChangeRequest\nfrom app.core.schema import Rule\nimport anthropic\n"),
-    ("planner", "from app.solver.solver import solve_week\nfrom app.storage import Store\n"),
-    ("main", "from app.planner import plan_week\n"),
+    ("store.planner", "from app.solver.solver import solve_week\nfrom app.store.storage import Store\n"),
+    ("main", "from app.store.planner import plan_week\n"),
 ])
 def test_an_allowed_import_passes(fake_app, module, source):
     write(fake_app, module, source)
@@ -200,6 +200,6 @@ def test_an_allowed_import_passes(fake_app, module, source):
 
 
 def test_relative_imports_are_resolved(fake_app):
-    write(fake_app, "llm.chat", "from . import prompts\nfrom ..solver import solve_week\n")
+    write(fake_app, "llm.chat", "from . import prompts\nfrom ..solver.solver import solve_week\n")
     internal, _ = imports_of("llm.chat")
-    assert internal == {"llm.prompts", "solver"}
+    assert internal == {"llm.prompts", "solver.solver"}

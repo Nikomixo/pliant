@@ -24,7 +24,7 @@ from app.core.schema import (
     Weekday,
 )
 from app.solver.solver import solve_week
-from app.storage import Store, database_path
+from app.store.storage import Store, database_path
 from conftest import THIS_SATURDAY, shift
 
 NOW = datetime(2026, 12, 8, 12)

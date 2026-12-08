@@ -47,8 +47,8 @@ Paths are relative to `backend/app/`. Each layer's modules are moving into its o
 | `solver/changes.py` | solver | Compares two schedules of the same week and explains each change with its cause. |
 | `solver/boundary.py` | solver | Joins consecutive weeks: events carried in from last week, last week's ends, and `check_consecutive_weeks`. |
 | `solver/solver.py` | solver | `solve_week`: builds the model from the rules, runs the ranked passes, and reads back the result. |
-| `storage.py` | store | `Store`: SQLite tables for revisions, rules, facts and schedule versions; transactions. No solver code. |
-| `planner.py` | store | `plan_week`, `prepare_change`, `commit_change`, `apply_change`: validate a change, re-plan stored weeks with the solver, save in one transaction, fingerprints, stale checks. |
+| `store/storage.py` | store | `Store`: SQLite tables for revisions, rules, facts and schedule versions; transactions. No solver code. |
+| `store/planner.py` | store | `plan_week`, `prepare_change`, `commit_change`, `apply_change`: validate a change, re-plan stored weeks with the solver, save in one transaction, fingerprints, stale checks. |
 | `api_models.py` | api | `ErrorCode` and its HTTP statuses; request and response models. Imports only core, so the llm layer may use it. |
 | `main.py` | api | The FastAPI app: endpoints, error handlers, the store per request, settings, `python -m app.main`. |
 

@@ -90,7 +90,7 @@ pliant/
       core/               schema.py config.py recurrence.py
       solver/             solver.py goals.py buffers.py priority.py
                           pauses.py shortfall.py changes.py boundary.py
-      storage.py planner.py                          # store
+      store/              storage.py planner.py
       main.py api_models.py                          # api
     data/                 # the SQLite database (ignored by git)
     tests/                # pytest; reference scenarios, storage, API, layers
