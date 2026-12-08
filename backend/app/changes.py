@@ -12,14 +12,19 @@ Cause rules for a moved or resized event:
   event's rule is the cause. This chains naturally: a session pushed out by
   a moved sleep names the sleep, whose own change names what pushed it. If
   nothing new overlaps the old slot, it moved to re-balance the week.
+
+A paused rule names its pause: a fixed event or commute removed because its
+day is paused, a session removed because a pause lowered the week's count,
+and a session moved off a paused day.
 """
 
 from collections import defaultdict
 from collections.abc import Collection, Sequence
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
-from app.recurrence import owner_rule_id
-from app.schema import Change, ScheduledEvent
+from app.pauses import pause_covering, week_days
+from app.recurrence import COMMUTE_SUFFIX, owner_rule_id
+from app.schema import Change, Pause, ScheduledEvent
 
 REBALANCED = "moved to re-balance the week"
 
@@ -30,12 +35,14 @@ def compare_schedules(
     week_start: date,
     rule_ids: Collection[str],
     fixed_ids: Collection[str] = (),
+    pauses: Sequence[Pause] = (),
 ) -> list[Change]:
     """Every difference between `before` and `after`, with its cause.
 
     `rule_ids` are the rules that exist now, so a removed event can say
     whether its rule was deleted. `fixed_ids` are the fixed-event rules
-    among them (commutes belong to their shift's rule). Only events that start inside the week are
+    among them (commutes belong to their shift's rule). `pauses` are the
+    pauses in force, so a change they caused can name them. Only events that start inside the week are
     compared: anything starting earlier is last week's (or a copy of this
     week's last sleep) and would be reported twice.
     """
@@ -48,9 +55,14 @@ def compare_schedules(
     # another event out of its old slot.
     arrivals = added + [new for _, new in pairs]
 
+    def paused_by(event: ScheduledEvent, removed: bool) -> Pause | None:
+        return _pause_for(event, pauses, fixed_ids, week_start, removed)
+
     changes = [_added(e) for e in added]
-    changes += [_removed(e, rule_ids) for e in removed]
-    changes += [_changed(old, new, arrivals, fixed_ids) for old, new in pairs]
+    changes += [_removed(e, rule_ids, paused_by(e, True)) for e in removed]
+    changes += [
+        _changed(old, new, arrivals, fixed_ids, paused_by(old, False)) for old, new in pairs
+    ]
     return sorted(changes, key=_sort_key)
 
 
@@ -89,8 +101,14 @@ def _added(event: ScheduledEvent) -> Change:
     )
 
 
-def _removed(event: ScheduledEvent, rule_ids: Collection[str]) -> Change:
+def _removed(event: ScheduledEvent, rule_ids: Collection[str], pause: Pause | None) -> Change:
     owner = owner_rule_id(event.rule_id)
+    if pause is not None:
+        return Change(
+            kind="removed", **_identity(event),
+            before_start=event.start, before_end=event.end,
+            caused_by=(pause.id,), reason=_paused_reason(pause),
+        )
     if owner in rule_ids:
         reason = f"rule '{owner}' no longer places it here"
     else:
@@ -107,8 +125,12 @@ def _changed(
     new: ScheduledEvent,
     arrivals: list[ScheduledEvent],
     fixed_ids: Collection[str],
+    pause: Pause | None = None,
 ) -> Change:
-    if new.override_id or old.override_id or owner_rule_id(new.rule_id) in fixed_ids:
+    if pause is not None and owner_rule_id(new.rule_id) not in fixed_ids:
+        # A session that sat on a now-paused day had to leave it.
+        caused_by, reason = (pause.id,), _paused_reason(pause)
+    elif new.override_id or old.override_id or owner_rule_id(new.rule_id) in fixed_ids:
         caused_by, reason = _fixed_cause(old, new)
     else:
         caused_by, reason = _overlap_cause(old, new, arrivals)
@@ -145,6 +167,43 @@ def _overlap_cause(
     names = " and ".join(f"{e.title} ({e.start:%a %H:%M}-{e.end:%H:%M})" for e in blockers)
     caused_by = tuple(sorted({owner_rule_id(e.rule_id) for e in blockers}))
     return caused_by, f"{names} now occupies its old time"
+
+
+def _pause_for(
+    event: ScheduledEvent,
+    pauses: Sequence[Pause],
+    fixed_ids: Collection[str],
+    week_start: date,
+    removed: bool,
+) -> Pause | None:
+    """The pause that took `event` (from the old schedule) out of its slot.
+
+    - A fixed event: a pause of its rule on the day it starts.
+    - A commute: a pause of its shift on its own day or the day before (the
+      trip home after an overnight shift starts the next morning).
+    - A session: a pause of its goal on the day it starts. A removed session
+      also names a pause on any day of this week, since a pause lowers the
+      week's count.
+    """
+    owner = owner_rule_id(event.rule_id)
+    day = event.start.date()
+    if event.rule_id.endswith(COMMUTE_SUFFIX):
+        days = [day, day - timedelta(days=1)]
+    elif owner in fixed_ids:
+        days = [day]
+    elif removed:
+        days = [day, *week_days(week_start)]
+    else:
+        days = [day]
+    for d in days:
+        pause = pause_covering(pauses, owner, d)
+        if pause is not None:
+            return pause
+    return None
+
+
+def _paused_reason(pause: Pause) -> str:
+    return f"paused by '{pause.id}' from {pause.first_day} to {pause.last_day}"
 
 
 def _slot(event: ScheduledEvent) -> tuple[datetime, datetime]:

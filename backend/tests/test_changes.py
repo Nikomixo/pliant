@@ -137,3 +137,58 @@ def test_removed_override_is_named_when_a_shift_returns_to_normal():
     [change] = compare([shift_event(16, 21, 23, "late")], [shift_event(16, 19, 23)])
     assert change.caused_by == ("late",)
     assert "no longer applies" in change.reason
+
+
+def trip(first_day, last_day, rule_ids=("shift", "exercise")):
+    from app.schema import Pause
+
+    return Pause(id="trip", rule_ids=set(rule_ids),
+                 first_day=date(2026, 12, first_day), last_day=date(2026, 12, last_day))
+
+
+def compare_paused(before, after, pause):
+    return compare_schedules(before, after, WEEK, {"sleep", "exercise", "shift", "trip"},
+                             fixed_ids={"shift"}, pauses=[pause])
+
+
+def test_a_paused_shift_and_its_commutes_name_the_pause():
+    before = [
+        shift_event(16, 18, 19, rule_id="shift:commute"),
+        shift_event(16, 19, 23),
+        event("shift:commute", 17, 7, 8, EventCategory.COMMUTE, title="Commute"),
+    ]
+    changes = compare_paused(before, [], trip(16, 16))
+    assert [c.kind for c in changes] == ["removed"] * 3
+    assert all(c.caused_by == ("trip",) for c in changes)
+    assert all("paused by 'trip'" in c.reason for c in changes)
+
+
+def test_a_session_dropped_by_a_lower_count_names_the_pause():
+    # The pause is Thu-Sat; the dropped Monday session was not on a paused
+    # day, but the pause lowered the week's count.
+    session = event("exercise", 14, 18, 19, EventCategory.EXERCISE)
+    [removed] = compare_paused([session], [], trip(17, 19))
+    assert removed.caused_by == ("trip",)
+
+
+def test_a_session_moved_off_a_paused_day_names_the_pause():
+    [moved] = compare_paused(
+        [event("exercise", 17, 18, 19, EventCategory.EXERCISE)],
+        [event("exercise", 15, 18, 19, EventCategory.EXERCISE)],
+        trip(17, 19),
+    )
+    assert moved.caused_by == ("trip",)
+
+
+def test_a_session_moved_from_a_free_day_does_not_blame_the_pause():
+    [moved] = compare_paused(
+        [event("exercise", 14, 18, 19, EventCategory.EXERCISE)],
+        [event("exercise", 15, 18, 19, EventCategory.EXERCISE)],
+        trip(17, 19),
+    )
+    assert moved.caused_by == ()
+
+
+def test_a_shift_removed_on_an_unpaused_day_does_not_blame_the_pause():
+    [removed] = compare_paused([shift_event(15, 19, 23)], [], trip(16, 16))
+    assert removed.caused_by == ("shift",)
