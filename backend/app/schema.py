@@ -215,6 +215,7 @@ class GoalCategory(StrEnum):
     SLEEP_LENGTH = "sleep_length"
     SLEEP_RHYTHM = "sleep_rhythm"
     EXERCISE_SPACING = "exercise_spacing"
+    BUFFER = "buffer"
 
 
 def _check_on_grid(minutes: int, field: str) -> None:
@@ -295,13 +296,65 @@ class SleepRhythmRule(StrictModel):
     goal_category: ClassVar[GoalCategory] = GoalCategory.SLEEP_RHYTHM
 
 
+class EventMatch(StrictModel):
+    """Which events one side of a buffer is about: every event of one
+    category, or every event of one rule. Exactly one of the two is set.
+
+    A work shift and its commute count as one event (see buffers.py), so
+    `category="work"`, `category="commute"` and the shift's rule id all
+    match the shift together with its trips.
+    """
+
+    category: EventCategory | None = None
+    rule_id: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _check_one(self) -> "EventMatch":
+        if (self.category is None) == (self.rule_id is None):
+            raise ValueError("give exactly one of category or rule_id")
+        return self
+
+
+class Buffer(StrictModel):
+    """Free time the user wants between two kinds of event.
+
+    After an event matching `first` ends, no event matching `then` starts
+    within `minutes`. Either side left out means any event, but not both.
+
+    Example: 30 minutes between getting home from work and exercise:
+        Buffer(id="home-before-exercise", minutes=30,
+               first=EventMatch(category="work"),
+               then=EventMatch(category="exercise"))
+
+    Soft by default (the penalty is the minutes it falls short); `must`
+    makes it hard. A buffer produces no event of its own.
+    """
+
+    kind: Literal["buffer"] = "buffer"
+    id: str = Field(min_length=1)
+    title: str = Field(default="Buffer", min_length=1)
+    minutes: int = Field(ge=SLOT_MINUTES, le=4 * 60)
+    first: EventMatch | None = None  # None: any event
+    then: EventMatch | None = None  # None: any event
+    importance: Importance | None = None  # None: use the category default
+
+    goal_category: ClassVar[GoalCategory] = GoalCategory.BUFFER
+
+    @model_validator(mode="after")
+    def _check_buffer(self) -> "Buffer":
+        _check_on_grid(self.minutes, "minutes")
+        if self.first is None and self.then is None:
+            raise ValueError("a buffer needs first or then (or both); it cannot be between all events")
+        return self
+
+
 # Soft goals: rules the solver optimizes rather than just places.
-SoftGoal = SessionGoal | SleepRule | SleepRhythmRule
+SoftGoal = SessionGoal | SleepRule | SleepRhythmRule | Buffer
 
 # Any stored rule. The `kind` field tells pydantic which model to validate
 # against, so an LLM proposal is checked against exactly one rule type.
 Rule = Annotated[
-    FixedEvent | Override | Pause | SessionGoal | SleepRule | SleepRhythmRule,
+    FixedEvent | Override | Pause | SessionGoal | SleepRule | SleepRhythmRule | Buffer,
     Field(discriminator="kind"),
 ]
 

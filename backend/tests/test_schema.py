@@ -4,8 +4,10 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.schema import (
+    Buffer,
     Change,
     EventCategory,
+    EventMatch,
     Facts,
     FixedEvent,
     GoalCategory,
@@ -318,3 +320,36 @@ def test_unmet_goal_conflicts_and_placed_sessions_are_optional():
     partial = UnmetGoal(rule_id="exercise", reason="only 3 of 7 fit",
                         conflicts_with=("sleep", "shift"), sessions_placed=3)
     assert partial.sessions_placed == 3
+
+
+def test_event_match_names_exactly_one_of_category_or_rule():
+    assert EventMatch(category=EventCategory.WORK).rule_id is None
+    assert EventMatch(rule_id="boardgames").category is None
+    with pytest.raises(ValidationError):
+        EventMatch()
+    with pytest.raises(ValidationError):
+        EventMatch(category=EventCategory.WORK, rule_id="shift")
+
+
+def test_either_side_of_a_buffer_may_be_left_out_but_not_both():
+    work = EventMatch(category=EventCategory.WORK)
+    assert Buffer(id="b", minutes=30, first=work).then is None  # after work, before anything
+    assert Buffer(id="b", minutes=30, then=work).first is None  # anything, then work
+    with pytest.raises(ValidationError):
+        Buffer(id="b", minutes=30)
+
+
+@pytest.mark.parametrize("minutes", [0, 10, 245])
+def test_buffer_minutes_are_on_the_grid_and_in_range(minutes):
+    with pytest.raises(ValidationError):
+        Buffer(id="b", minutes=minutes, then=EventMatch(category=EventCategory.SLEEP))
+
+
+def test_rule_union_accepts_buffers():
+    rule = TypeAdapter(Rule).validate_python({
+        "kind": "buffer", "id": "home-before-exercise", "minutes": 30,
+        "first": {"category": "work"}, "then": {"category": "exercise"},
+    })
+    assert isinstance(rule, Buffer)
+    assert rule.goal_category == GoalCategory.BUFFER
+    assert rule.importance is None

@@ -8,6 +8,9 @@ from app.schema import EventCategory, GoalCategory, Importance, Pausability
 # first. With no importances given, goals are optimized in this order.
 CATEGORY_ORDER: tuple[GoalCategory, ...] = (
     GoalCategory.SLEEP_LENGTH,
+    # User-supplied buffers are mostly about rest, so they come right after
+    # sleep length (docs/milestone-9-plan.md).
+    GoalCategory.BUFFER,
     GoalCategory.SLEEP_RHYTHM,
     GoalCategory.EXERCISE_SPACING,
 )
@@ -18,6 +21,7 @@ DEFAULT_IMPORTANCE: dict[GoalCategory, Importance] = {
     GoalCategory.SLEEP_LENGTH: Importance.HIGH,
     GoalCategory.SLEEP_RHYTHM: Importance.NORMAL,
     GoalCategory.EXERCISE_SPACING: Importance.NORMAL,
+    GoalCategory.BUFFER: Importance.NORMAL,
 }
 
 # Total time for one solve, shared by all ranked passes. If it runs out
@@ -45,6 +49,9 @@ MOVE_COST: dict[GoalCategory, int | None] = {
     # lower rate (3 or 8 hours) lets one forced move set off several
     # "re-balancing" moves of unrelated sessions.
     GoalCategory.EXERCISE_SPACING: 294912,
+    # The buffer penalty is the total minutes short. A move must win back
+    # more than 10 minutes: one 15-minute slot of buffer is worth a move.
+    GoalCategory.BUFFER: 10,
 }
 
 # Whether rules of each category may be paused for a date range (for example

@@ -2,7 +2,15 @@
 
 from app.config import CATEGORY_ORDER
 from app.priority import effective_importance, is_must, rank_goals
-from app.schema import GoalCategory, Importance, SessionGoal, SleepRhythmRule, SleepRule
+from app.schema import (
+    Buffer,
+    EventMatch,
+    GoalCategory,
+    Importance,
+    SessionGoal,
+    SleepRhythmRule,
+    SleepRule,
+)
 
 
 def sleep(**kw):
@@ -18,22 +26,47 @@ def exercise(**kw):
                        session_minutes=60, **kw)
 
 
+def buffer(**kw):
+    return Buffer(id="buffer", minutes=30, then=EventMatch(category="sleep"), **kw)
+
+
 def ids(goals):
     return [g.id for g in goals]
 
 
+def before(ranked, a, b):
+    """Goal `a` ranks ahead of goal `b` (positions themselves do not matter)."""
+    order = ids(ranked)
+    return order.index(a) < order.index(b)
+
+
 def test_default_order_is_sleep_length_rhythm_exercise():
-    assert CATEGORY_ORDER == (
-        GoalCategory.SLEEP_LENGTH,
-        GoalCategory.SLEEP_RHYTHM,
-        GoalCategory.EXERCISE_SPACING,
-    )
+    order = CATEGORY_ORDER.index
+    assert order(GoalCategory.SLEEP_LENGTH) < order(GoalCategory.SLEEP_RHYTHM)
+    assert order(GoalCategory.SLEEP_RHYTHM) < order(GoalCategory.EXERCISE_SPACING)
     # Listed in the "wrong" order on purpose: the input order must not matter.
     assert ids(rank_goals([exercise(), rhythm(), sleep()])) == ["sleep", "rhythm", "exercise"]
 
 
+def test_a_buffer_ranks_after_sleep_length_and_before_rhythm_and_spacing_by_default():
+    ranked = rank_goals([exercise(), rhythm(), buffer(), sleep()])
+    assert before(ranked, "sleep", "buffer")
+    assert before(ranked, "buffer", "rhythm")
+    assert before(ranked, "buffer", "exercise")
+
+
+def test_a_buffers_own_importance_overrides_its_default_tier():
+    low = rank_goals([exercise(), rhythm(), buffer(importance="low"), sleep()])
+    assert before(low, "rhythm", "buffer") and before(low, "exercise", "buffer")
+    must = rank_goals([exercise(), rhythm(), buffer(importance="must"), sleep()])
+    assert before(must, "buffer", "sleep")
+    high = rank_goals([exercise(importance="high"), buffer(importance="high"), sleep()])
+    assert before(high, "buffer", "exercise")  # same tier: category order breaks the tie
+
+
 def test_missing_importance_uses_category_default():
     assert effective_importance(sleep()) == Importance.HIGH
+    assert effective_importance(buffer()) == Importance.NORMAL
     assert effective_importance(rhythm()) == Importance.NORMAL
     assert effective_importance(exercise()) == Importance.NORMAL
 
