@@ -128,7 +128,7 @@ No changes to the solver or the schema. `ChangeOutcome` and `Refusal` live in `p
 - Undo. It will be a new revision restoring an earlier revision's rules and facts (section 2).
 - Daylight saving time (`time-model.md`): datetimes stay naive, as in the solver.
 
-The general `Modify` rule outlined in `milestone-6-plan.md` as milestone 10 became milestone 11, and then milestone 12 when the API took milestone 11.
+The general `Modify` rule outlined in `milestone-6-plan.md` as milestone 10 became milestone 11, then milestone 12 when the API took milestone 11, and finally milestone 13, after the LLM layer (milestone 12).
 
 ## Findings
 

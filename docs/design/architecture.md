@@ -72,7 +72,7 @@ No code was changed when this document was written.
 
 Any module named `llm*.py` or placed in `app/llm/` belongs to the llm layer automatically.
 
-## Proposed refactor: one folder per layer (later, before the LLM milestone)
+## Proposed refactor: one folder per layer (not a milestone; separate labeled commits before milestone 12)
 
 **Not done yet.** A pure move: files change folders and import lines change; no function, behavior or test assertion changes.
 

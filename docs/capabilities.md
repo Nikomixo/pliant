@@ -40,7 +40,7 @@ The solver and storage can be used from Python or through the local HTTP API. Th
 | Conflicting goals: ask which wins and remember the answer | partly built: conflicts are reported with every goal involved; nothing asks or stores the answer (gap 4) | "Sleep matters more than the fourth workout." | `test_scenario3::test_goals_that_only_fail_together_are_all_reported`, `test_scenario7::test_sleep_and_exercise_that_only_fail_together_keep_the_sleep_minimum` | 3, 7 | — |
 | Relative timing that moves with its event | planned (gap 3), no milestone yet | "Exercise after work." | — | — | — |
 | Flip to night sleep on days off, if the user wants it | planned (gap 5), no milestone yet | "On days off I want to sleep at night." | — | — | — |
-| Temporary changes to any rule for a date range | planned; pauses are the built special case | "Sleep 10 hours a night this week." | — | 12 | — |
+| Temporary changes to any rule for a date range | planned; pauses are the built special case | "Sleep 10 hours a night this week." | — | 13 | — |
 
 ## Storage
 
@@ -60,9 +60,9 @@ The solver and storage can be used from Python or through the local HTTP API. Th
 | Preview a change before saving it, and save only what was previewed | built | "What would happen if I add a doctor's appointment Tuesday?" | `test_api::test_preview_saves_nothing_and_matches_what_apply_saves`, `test_api::test_apply_with_the_fingerprint_of_another_change_is_refused`, `test_planner::test_prepare_saves_nothing_and_commit_saves_what_was_prepared` | 11 | — |
 | Two changes made at once never undo each other | built | — | `test_api::test_a_second_change_on_the_same_base_is_stale`, `test_planner::test_a_change_prepared_before_another_was_saved_is_stale` | 11 | — |
 | Every error has a code the chat layer can act on (for example, offer to resolve a clash) | built | — | `test_api::test_every_error_code`, `test_api::test_a_hard_clash_names_the_rules_and_dates` | 11 | — |
-| Plain-language input: the LLM turns what the user says into rules | planned | any of the above | — | after 12 | — |
+| Plain-language input: the LLM turns what the user says into rules | planned | any of the above | — | 12 | — |
 | Authentication, so the API can be used beyond this machine | planned | — | — | before any exposure | — |
-| Clarifying questions, only when the answer changes the schedule | planned | "Does your shift still end at 7:30?" | — | after 12 | — |
+| Clarifying questions, only when the answer changes the schedule | planned | "Does your shift still end at 7:30?" | — | 12 | — |
 | Mobile app (PWA) | planned | — | — | later | — |
 | Google Calendar sync | planned; needs daylight saving time first (gap 1) | — | — | later | — |
 | Voice input | planned | — | — | later | — |

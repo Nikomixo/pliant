@@ -111,7 +111,7 @@ No new dependencies.
 - **Preferred time windows** ("I'd rather exercise in the afternoon"). Not a defect for this user, who works nights; low priority with no milestone (`known-gaps.md`).
 - Buffers that depend on the event, such as "longer after a 12-hour shift".
 - Naming the buffer as the cause of a moved event in the change list (moves it causes read as re-balancing).
-- The general `Modify` rule (milestone 10, outlined in `docs/milestone-6-plan.md`).
+- The general `Modify` rule (now milestone 13, outlined in `docs/milestone-6-plan.md`).
 
 ## Findings
 

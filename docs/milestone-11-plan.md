@@ -149,7 +149,7 @@ A change re-plans up to 9 weeks (the current one and `MAX_PLANNED_WEEKS` ahead),
 
 ## Later milestones
 
-The general `Modify` rule (`milestone-6-plan.md`) becomes milestone 12, right after this one. The chat layer and the frontend follow it.
+The LLM layer (the chat layer) is milestone 12 and the general `Modify` rule (`milestone-6-plan.md`) milestone 13; the frontend follows (`roadmap.md`). The folder refactor in `design/architecture.md` is not a milestone; it is done as separate commits before milestone 12.
 
 ## Decisions (approved)
 
