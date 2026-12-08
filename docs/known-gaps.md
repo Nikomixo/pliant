@@ -80,3 +80,24 @@ states the buffers they want); 12, forward re-planning was manual
     saved, but the fingerprint is optional: without it, the saved weeks
     can differ from what the user saw. The chat layer should always send
     it (milestone 11, section 3).
+
+## Code
+
+Noticed during the folder refactor (`refactor(layers)` commits) and left
+as they were, since the refactor changed no behavior.
+
+16. **Two paths are found by counting parent folders.** The default
+    database path (`store/storage.py`) and the `.env` file (`api/main.py`)
+    are located with `Path(__file__)` plus a fixed number of parents, so
+    moving either file silently points them somewhere else. The refactor
+    had to add one level to each. Only the database path is checked by a
+    test; nothing checks where `.env` is read from.
+17. **`app.solver.solver`.** The module that builds and solves a week has
+    the same name as its folder, so imports stutter
+    (`from app.solver.solver import solve_week`). Renaming it was out of
+    scope for a pure move (`design/architecture.md`, refactor choices).
+18. **`solver/boundary.py` serves two layers.** Most of it prepares last
+    week for the solver, but `check_consecutive_weeks` is plain Python
+    that the store layer (`planner.py`) and the tests use. Its docstring
+    still says the check is "later for storage", which the planner now
+    does.
