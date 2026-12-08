@@ -61,6 +61,7 @@ The user decides which soft goals matter most. When they have not said, the solv
 - Keep functions small and explain non-obvious solver constraints in comments.
 - Never commit secrets. Use `.env` and keep `.env.example` up to date.
 - Commit often with clear messages.
+- Finishing a milestone includes updating `docs/capabilities.md` (status, covering tests, milestone) so it matches the code. Only mark a capability built if a test covers it.
 
 ## Layout
 

@@ -1,0 +1,8 @@
+# Test-only dependencies. Install with: pip install -r requirements-dev.txt
+-r requirements.txt
+
+# FastAPI's TestClient needs httpx (milestone 11). httpx2 in requirements.txt
+# is a different package and does not work with TestClient.
+httpx==0.29.0
+httpcore==1.0.9
+certifi==2026.11.20
