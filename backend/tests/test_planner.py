@@ -37,6 +37,10 @@ from app.storage import Store
 from conftest import THIS_SATURDAY, shift
 from test_scenario4 import leads_to
 
+# Every test here solves weeks (in its fixtures or itself), so the whole
+# module is slow. Quick runs skip it: pytest -m "not slow".
+pytestmark = pytest.mark.slow
+
 TODAY = datetime(2026, 12, 8, 12)
 FIRST = date(2026, 12, 14)
 SECOND = date(2026, 12, 21)

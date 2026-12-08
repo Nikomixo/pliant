@@ -21,7 +21,8 @@ copy .env.example .env    # then fill it in; never commit .env
 ## Try it
 
 ```
-.venv\Scripts\python -m pytest                     # the test suite
+.venv\Scripts\python -m pytest                     # the full test suite (about 100 s)
+.venv\Scripts\python -m pytest -m "not slow"      # quick subset while developing (about 12 s)
 .venv\Scripts\python demo\demo_all_scenarios.py    # every reference scenario
 .venv\Scripts\python demo\demo_my_schedule.py      # a sample personal schedule
 ```

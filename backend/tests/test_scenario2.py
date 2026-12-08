@@ -88,6 +88,7 @@ def earliest_free_slots(busy, count, minutes):
     return starts
 
 
+@pytest.mark.slow
 def test_empty_week_spaces_four_sessions_exactly_42_hours_apart(exercise):
     result = solve_week([exercise], ANCHOR_WEEK, Facts())
     assert result.status == "optimal"
@@ -140,6 +141,7 @@ def test_commute_blocks_sit_right_before_and_after_each_shift(scenario2_result):
     assert scenario2_result.missing_facts == ()
 
 
+@pytest.mark.slow
 def test_missing_commute_is_reported_and_assumed_zero(scenario1_rules, exercise):
     result = solve_week([*scenario1_rules, exercise], ANCHOR_WEEK, Facts())
     assert result.status in SOLVED
@@ -147,6 +149,7 @@ def test_missing_commute_is_reported_and_assumed_zero(scenario1_rules, exercise)
     assert not any(e.category == EventCategory.COMMUTE for e in result.events)
 
 
+@pytest.mark.slow
 def test_commute_not_needed_without_work(exercise):
     result = solve_week([exercise], ANCHOR_WEEK, Facts())
     assert result.missing_facts == ()

@@ -1,6 +1,7 @@
 """Session goals with paused (blocked) days, and goals linked to last week,
 on a bare model."""
 
+import pytest
 from ortools.sat.python import cp_model
 
 from app.goals import (
@@ -77,6 +78,7 @@ def test_without_blocked_days_the_score_is_unchanged():
 SLEEP = SleepRule(id="sleep", min_minutes=360, target_minutes=480)
 
 
+@pytest.mark.slow
 def test_first_session_keeps_an_even_gap_from_last_weeks_last():
     # Last week's last session was Sunday 23:00 (an hour before the week).
     # Four sessions are 42 h apart, so the first is Tuesday 17:00.

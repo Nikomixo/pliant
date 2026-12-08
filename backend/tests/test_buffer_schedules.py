@@ -85,6 +85,7 @@ def test_without_buffers_the_week_has_something_to_change(base):
         < timedelta(minutes=30)
 
 
+@pytest.mark.slow
 def test_exercise_waits_after_getting_home_from_work(base):
     result = solve_week([*base, buffer(first=WORK, then=EXERCISE, minutes=60)], ON_WEEK, FACTS)
     assert result.status == "optimal" and result.unmet == ()
@@ -104,6 +105,7 @@ def test_a_buffer_before_work_counts_to_the_start_of_the_commute(base):
     assert [s.end.time() for s in thursday] == [time(18)]
 
 
+@pytest.mark.slow
 def test_a_buffer_between_two_movable_events(base):
     result = solve_week([*base, buffer(first=EXERCISE, then=SLEEP)], ON_WEEK, FACTS)
     assert result.status == "optimal" and result.unmet == ()
@@ -211,6 +213,7 @@ def test_a_buffer_naming_a_missing_rule_is_refused(base):
         solve_week([*base, buffer(first="gym")], ON_WEEK, FACTS)
 
 
+@pytest.mark.slow
 def test_the_same_input_gives_the_same_schedule(base):
     rules = [*base, buffer(first=WORK, then=EXERCISE, minutes=60, id="home"),
              buffer(first=EXERCISE, then=SLEEP, id="cool-down")]
@@ -220,6 +223,7 @@ def test_the_same_input_gives_the_same_schedule(base):
     assert first == second
 
 
+@pytest.mark.slow
 def test_buffers_hold_across_the_week_boundary(base):
     rules = [*base, buffer(first=EXERCISE, then=SLEEP)]
     first = solve_week(rules, date(2026, 12, 14), FACTS)

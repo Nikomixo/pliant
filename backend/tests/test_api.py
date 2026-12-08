@@ -18,6 +18,10 @@ from app.schema import Override, SessionGoal
 from app.storage import Store
 from test_planner import COMMUTE, DOCTOR, FIRST, SECOND, TODAY, base_rules, one_off
 
+# Every test here solves weeks (in its fixtures or itself), so the whole
+# module is slow. Quick runs skip it: pytest -m "not slow".
+pytestmark = pytest.mark.slow
+
 NOW = TODAY.isoformat()
 CLASH = one_off("dentist", date(2026, 12, 16), time(20), time(21))  # during Wednesday's shift
 

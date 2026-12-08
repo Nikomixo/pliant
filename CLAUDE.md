@@ -57,6 +57,7 @@ The user decides which soft goals matter most. When they have not said, the solv
 - Plan first. For anything larger than a small fix, propose a plan and wait for approval.
 - Work in small vertical slices. The first milestone is a solver that schedules scenario 1 and passes tests, before any chat or UI work.
 - Write tests for solver behavior, using the reference scenarios.
+- Mark a test `@pytest.mark.slow` if it takes 0.5 s or more (it solves weeks). During development run the quick subset, `pytest -m "not slow"`; run the full suite before every commit.
 - Ask before adding a new dependency.
 - Keep functions small and explain non-obvious solver constraints in comments.
 - Never commit secrets. Use `.env` and keep `.env.example` up to date.

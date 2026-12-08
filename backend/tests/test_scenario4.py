@@ -29,6 +29,10 @@ from app.schema import (
 from app.solver import solve_week, spacing_score
 from conftest import ANCHOR_WEEK, THIS_SATURDAY, shift
 
+# Every test here solves weeks (in its fixtures or itself), so the whole
+# module is slow. Quick runs skip it: pytest -m "not slow".
+pytestmark = pytest.mark.slow
+
 WEEK = date(2026, 12, 14)  # "next week": no Saturday shift
 TUESDAY = date(2026, 12, 15)
 WEEK_BEGIN = datetime.combine(WEEK, time.min)

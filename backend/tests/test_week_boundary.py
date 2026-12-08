@@ -130,22 +130,26 @@ def bedtimes(result) -> set[time]:
     return {e.start.time() for e in result.events if e.rule_id == "sleep" and e.start >= begin}
 
 
+@pytest.mark.slow
 def test_base_weeks_solved_in_order_join_up():
     rules = base_rules()
     assert check_consecutive_weeks(*two_weeks(rules), rules) == []
 
 
+@pytest.mark.slow
 def test_bedtime_carries_over_to_the_next_week():
     first, second = two_weeks(base_rules())
     assert len(bedtimes(first)) == 1
     assert bedtimes(second) == bedtimes(first)
 
 
+@pytest.mark.slow
 def test_scenario7_weeks_solved_in_order_join_up():
     rules = base_rules(too_much_exercise())
     assert check_consecutive_weeks(*two_weeks(rules), rules) == []
 
 
+@pytest.mark.slow
 def test_scenario7_weeks_solved_as_loops_do_not_join_up():
     # The bug this milestone fixes: the second week shows a copy of its own
     # Sunday sleep on Monday morning, which overlaps the first week's events.
@@ -162,6 +166,7 @@ def test_last_week_carries_in_its_sleep_unchanged():
     assert crossing and [e for e in second.events if e.start < begin] == crossing
 
 
+@pytest.mark.slow
 def test_first_session_keeps_its_distance_from_last_weeks_last():
     # Exercise only; last week ended with a session Sunday 23:00. Four
     # sessions are ideally 42 h apart, so the first is Tuesday 17:00.
@@ -185,6 +190,7 @@ def test_a_clash_with_last_weeks_sleep_is_a_conflict():
     assert {frozenset(c.rule_ids) for c in result.conflicts} == {frozenset({"sleep", "early"})}
 
 
+@pytest.mark.slow
 def test_a_must_rhythm_solves_when_last_weeks_bedtime_no_longer_fits():
     # From 2026-12-21 the user is also busy 08:00-12:00 every day, so last
     # week's 09:00 bedtime no longer fits; the new week still gets one bedtime.

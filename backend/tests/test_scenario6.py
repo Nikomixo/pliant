@@ -81,11 +81,13 @@ def away(rules, before):
     return solve([*rules, TRIP], previous=before)
 
 
+@pytest.mark.slow
 def test_no_work_commute_or_exercise_while_away(away):
     for category in (EventCategory.WORK, EventCategory.COMMUTE, EventCategory.EXERCISE):
         assert in_week(away, category) == []
 
 
+@pytest.mark.slow
 def test_sleep_keeps_its_length_and_rhythm_while_away(away):
     sleeps = in_week(away, EventCategory.SLEEP)
     assert len(sleeps) == 7
@@ -93,6 +95,7 @@ def test_sleep_keeps_its_length_and_rhythm_while_away(away):
     assert len({e.start.time() for e in sleeps}) == 1  # one bedtime, not flipped
 
 
+@pytest.mark.slow
 def test_every_paused_rule_is_reported(away):
     reports = {r.rule_id: r for r in away.paused}
     assert set(reports) == AWAY
@@ -101,6 +104,7 @@ def test_every_paused_rule_is_reported(away):
     assert all(r.pause_id == "trip" and r.warning is None for r in reports.values())
 
 
+@pytest.mark.slow
 def test_changes_are_exactly_the_paused_events(before, away):
     assert away.changes
     assert all(c.kind == "removed" and c.caused_by == ("trip",) for c in away.changes)
@@ -111,6 +115,7 @@ def test_changes_are_exactly_the_paused_events(before, away):
     assert removed == expected
 
 
+@pytest.mark.slow
 def test_sleep_is_unchanged_by_the_trip(before, away):
     assert in_week(away, EventCategory.SLEEP) == in_week(before, EventCategory.SLEEP)
 
@@ -145,6 +150,7 @@ def test_partial_week_scales_the_sessions_and_keeps_them_off_paused_days(rules):
     assert report.sessions == 3
 
 
+@pytest.mark.slow
 def test_a_pause_across_two_weeks_is_split_between_them(rules):
     spanning = pause(date(2026, 12, 18), date(2026, 12, 22))
     this_week = solve([*rules, spanning])
@@ -163,6 +169,7 @@ def test_a_pause_across_two_weeks_is_split_between_them(rules):
 OFF_TODAY = pause(date(2026, 12, 16), date(2026, 12, 16), {"shift-weekly"}, "off-today")
 
 
+@pytest.mark.slow
 def test_not_working_today_removes_only_that_shift_and_its_commutes(rules, before):
     result = solve([*rules, OFF_TODAY], previous=before, frozen_before=datetime(2026, 12, 16, 12))
     assert sorted((c.rule_id, c.before_start) for c in result.changes) == [
@@ -179,12 +186,14 @@ def test_a_shift_that_already_started_cannot_be_paused(rules, before):
                    frozen_before=datetime(2026, 12, 16, 20))
 
 
+@pytest.mark.slow
 def test_a_pause_already_in_the_schedule_passes_later(rules, before):
     noon = solve([*rules, OFF_TODAY], previous=before, frozen_before=datetime(2026, 12, 16, 12))
     evening = solve([*rules, OFF_TODAY], previous=noon, frozen_before=datetime(2026, 12, 16, 20))
     assert evening.changes == ()
 
 
+@pytest.mark.slow
 def test_sessions_already_done_are_kept_when_the_rest_of_the_week_is_paused(rules, before):
     now = datetime(2026, 12, 18, 12)
     result = solve([*rules, pause(date(2026, 12, 18), date(2026, 12, 20))],
@@ -249,6 +258,7 @@ def test_an_override_on_a_paused_day_is_refused(rules):
 
 # --- Returning and repeating ---------------------------------------------------------
 
+@pytest.mark.slow
 def test_cancelling_the_trip_brings_everything_back(rules, away):
     back = solve(rules, previous=away)
     fresh = solve(rules)
@@ -259,6 +269,7 @@ def test_cancelling_the_trip_brings_everything_back(rules, away):
     assert {c.kind for c in back.changes} == {"added"}
 
 
+@pytest.mark.slow
 def test_same_input_gives_same_result(rules, before):
     first = solve([*rules, TRIP], previous=before)
     second = solve([*rules, TRIP], previous=before)

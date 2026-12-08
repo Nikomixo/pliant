@@ -93,6 +93,7 @@ def assert_causes_are_real(result):
 
 # --- The late start: start only -------------------------------------------------
 
+@pytest.mark.slow
 def test_wednesday_shift_starts_two_hours_late_and_ends_as_usual(after):
     assert after.status in SOLVED
     shifts = of(after, EventCategory.WORK)
@@ -104,12 +105,14 @@ def test_wednesday_shift_starts_two_hours_late_and_ends_as_usual(after):
     assert [e.override_id for e in shifts] == ["late-start", None, None]
 
 
+@pytest.mark.slow
 def test_only_the_commute_before_the_shift_moves(after):
     trips = [e for e in of(after, EventCategory.COMMUTE) if e.start.date() in (WEDNESDAY, date(2026, 12, 17))]
     assert (datetime(2026, 12, 16, 20, 30), datetime(2026, 12, 16, 21)) in slots(trips)
     assert (datetime(2026, 12, 17, 7, 30), datetime(2026, 12, 17, 8)) in slots(trips)  # home: unchanged
 
 
+@pytest.mark.slow
 def test_the_changes_are_the_shift_and_its_commute_before(after):
     changes = [(c.kind, c.rule_id, c.before_start, c.after_start, c.caused_by) for c in after.changes]
     assert changes == [
@@ -120,6 +123,7 @@ def test_the_changes_are_the_shift_and_its_commute_before(after):
     ]
 
 
+@pytest.mark.slow
 def test_everything_after_the_shift_is_identical(before, after):
     shift_end = LATE_SHIFT[1]
     later_before = [e for e in before.events if e.start >= shift_end]
@@ -129,6 +133,7 @@ def test_everything_after_the_shift_is_identical(before, after):
     assert thursday_sleep == [s for s in of(before, EventCategory.SLEEP) if s.start.date() == date(2026, 12, 17)]
 
 
+@pytest.mark.slow
 def test_sleep_stays_at_least_six_hours(after):
     for sleep in of(after, EventCategory.SLEEP):
         assert sleep.end - sleep.start >= SIX_HOURS
@@ -143,6 +148,7 @@ def test_the_change_is_only_for_that_day(rules):
 
 # --- An override that moves start and end -----------------------------------------
 
+@pytest.mark.slow
 def test_moving_start_and_end_pushes_thursdays_sleep(rules, before):
     both = override(time(21), time(9, 30))
     result = solve_week([*rules, both], WEEK, COMMUTE, previous=before)
@@ -167,6 +173,7 @@ def test_moving_start_and_end_pushes_thursdays_sleep(rules, before):
 WEDNESDAY_6PM = datetime(2026, 12, 16, 18)
 
 
+@pytest.mark.slow
 def test_late_start_at_six_pm_changes_nothing_before_six_pm(rules, before):
     result = solve_week([*rules, LATE], WEEK, COMMUTE, previous=before, frozen_before=WEDNESDAY_6PM)
     assert result.status in SOLVED
@@ -178,6 +185,7 @@ def test_late_start_at_six_pm_changes_nothing_before_six_pm(rules, before):
     assert_causes_are_real(result)
 
 
+@pytest.mark.slow
 def test_frozen_past_also_holds_when_later_events_must_move(rules, before):
     # Start and end both move, so Thursday's sleep must move; the past still holds.
     both = override(time(21), time(9, 30))
@@ -190,6 +198,7 @@ def test_frozen_past_also_holds_when_later_events_must_move(rules, before):
     assert_causes_are_real(result)
 
 
+@pytest.mark.slow
 def test_an_event_in_progress_is_neither_moved_nor_cut(rules, before):
     # Wednesday's sleep is under way at noon in the first schedule.
     noon = datetime(2026, 12, 16, 12)
@@ -211,6 +220,7 @@ def test_override_moving_a_start_into_the_past_is_refused(rules, before):
         solve_week([*rules, early], WEEK, COMMUTE, previous=before, frozen_before=WEDNESDAY_6PM)
 
 
+@pytest.mark.slow
 def test_an_override_already_in_the_schedule_is_fine_once_under_way(rules, after):
     # Re-solving Thursday morning, with the late start already planned.
     thursday_8am = datetime(2026, 12, 17, 8)
@@ -299,6 +309,7 @@ def test_override_that_clashes_is_reported_as_a_conflict(rules):
     assert any(set(c.rule_ids) == {"late-start", "doctor"} for c in result.conflicts)
 
 
+@pytest.mark.slow
 def test_same_input_gives_the_same_result(rules, before):
     first = solve_week([*rules, LATE], WEEK, COMMUTE, previous=before, frozen_before=WEDNESDAY_6PM)
     second = solve_week([*rules, LATE], WEEK, COMMUTE, previous=before, frozen_before=WEDNESDAY_6PM)
