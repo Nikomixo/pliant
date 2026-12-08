@@ -48,7 +48,7 @@ The user decides which soft goals matter most. When they have not said, the solv
 2. Exercise: at least four sessions a week, at least one hour each, spaced as evenly as possible, never during work, commute, or sleep.
 3. Sleep: at least 6 hours, ideally 8. On days off, do not flip the sleep schedule unless strictly necessary.
 4. Appointment: a doctor's appointment next Tuesday at 10 AM. The week re-balances and the change is explained.
-5. Late start: "I'm starting work two hours late today." The shift becomes 9:00 PM to 9:30 AM, sleep stays at least 6 hours, and unrelated events do not change.
+5. Late start: "I'm starting work two hours late today." Only the start moves: the shift becomes 9:00 PM to 7:30 AM, and the end time and the commute home stay unchanged. Sleep stays at least 6 hours, and unrelated events do not change. A late or early start moves the start only by default; when it is unclear whether the end moves too, the LLM asks.
 6. Out of town: "Next week I'm out of town." Normal rules pause for those dates and return afterward.
 7. Impossible request: more exercise than the free time allows. The system warns and names the conflicting rules instead of breaking a hard rule.
 

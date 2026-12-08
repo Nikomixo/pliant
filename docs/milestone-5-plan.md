@@ -2,7 +2,9 @@
 
 Status: in progress.
 
-**Scenario 5:** "I'm starting work two hours late today." The shift becomes 9:00 PM to 9:30 AM, sleep stays at least 6 hours, and unrelated events do not change.
+**Scenario 5:** "I'm starting work two hours late today." Only the start moves: the shift becomes 9:00 PM to 7:30 AM, and the end time and the commute home stay unchanged. Sleep stays at least 6 hours, and unrelated events do not change.
+
+**Correction (during the milestone):** the first version of this plan had the end move too (9:00 PM to 9:30 AM). A late start moves the start only. This is now the default, also in CLAUDE.md.
 
 Milestone 4 already keeps unrelated events in place. What is new is a **one-day change to a recurring rule** that leaves the rule itself alone, and a **current time**: the change is made partway through the week, and nothing that has already started may move.
 
@@ -14,14 +16,16 @@ It changes one occurrence of a fixed event:
 
 ```python
 Override(id="late-start", rule_id="shift-weekly", date=date(2026, 12, 16),
-         start_time=time(21), end_time=time(9, 30))
+         start_time=time(21))
 ```
 
+- **Start only by default.** `end_time` is optional. Left out, the occurrence keeps the rule's end time, so "starting two hours late" only needs the new start. The LLM fills in an end time only when the user says the end moves too, and asks when that is unclear.
+
 - `date` is the day the occurrence starts. An overnight shift that starts Wednesday evening belongs to Wednesday.
-- New times follow the same rule as `FixedEvent`: if the end is at or before the start, the event ends the next day.
+- New times follow the same rule as `FixedEvent`: if the end is at or before the start, the event ends the next day. A new start equal to the end is refused (it would be 0 or 24 hours).
 - The override replaces that one occurrence. Every other date uses the normal rule, so the change is temporary by construction.
 - Commute blocks are built after overrides are applied, so they move with the shift automatically.
-- Turning "today" into a date and "two hours late" into explicit times is the LLM's job. The LLM should also ask when it's unclear whether the end time moves too.
+- Turning "today" into a date and "two hours late" into a new start time is the LLM's job.
 
 ### 2. The shift keeps its identity
 
@@ -31,7 +35,7 @@ The overridden shift is still a `shift-weekly` event, so the change list shows t
 
 A fixed event moves because a rule told it to, not because something took its old slot.
 - A fixed event changed by an override, and its commute, name the override as their cause.
-- Movable events keep milestone 4's overlap rule, so causes chain. Thursday's sleep now overlaps the late shift's trip home, so it names the shift. The shift's change names `late-start`. Any workout the sleep pushes out names the sleep.
+- Movable events keep milestone 4's overlap rule, so causes chain. With an override that also moves the end, Thursday's sleep would overlap the later trip home and name the shift, and the shift's change names the override. In scenario 5 itself only the start moves, so the late start takes over nothing but free evening time and nothing else needs to move.
 
 ### 4. Checking overrides
 
@@ -75,12 +79,14 @@ No new dependencies.
   - the override replaces only its occurrence, and commute blocks follow it
   - week boundary: an override on a Sunday overnight event before the week still applies to the part that spills into Monday
 - **test_scenario5.py:** the week of 2026-12-14, with scenario 1 shifts, a 30-minute commute, sleep, rhythm and exercise. "Today" is Wed 2026-12-16.
-  - Wednesday's shift runs 21:00 to Thu 09:30, with commute blocks 20:30 to 21:00 and 09:30 to 10:00. Thursday's and Friday's shifts are unchanged.
+  - Wednesday's shift runs 21:00 to Thu 07:30. Only the commute before it moves (to 20:30 to 21:00); the commute home stays 07:30 to 08:00. Thursday's and Friday's shifts are unchanged.
+  - **Expected changes:** exactly the shift and its commute before, both naming `late-start`.
   - Every sleep is at least 6 hours.
   - **Unrelated events don't change:** every change traces back to `late-start` through its causes, and every other event is identical to the first schedule.
   - **Causes are real:** the shift and commute changes name the override, and every overlap-based cause overlaps the old slot.
   - **As of 18:00:** applying the late start with `frozen_before` Wed 18:00 changes nothing that started before then. An override for a shift that already started is refused, and `frozen_before` without `previous` is refused.
-  - **Squeezed:** a 4-hour-late start leaves only 6.5 hours before the next commute. Sleep shrinks to fit, never below 6 hours.
+  - **Nothing after the shift changes:** with a start-only override, every event after the shift (Thursday's sleep included) is identical to the first schedule.
+  - **Start and end both move:** an override that also moves the end (21:00 to 09:30) moves the commute home and Thursday's sleep, which names the shift, and every sleep stays at least 6 hours.
   - **Temporary:** the next week's Wednesday shift is back to 19:00.
   - **Biweekly Saturday:** an override on Sat 2026-12-26 (an on-week) moves that shift and its commute. The shift ends Sunday morning, the last day of the week. The Sunday sleep, which wraps past Sunday midnight into the week loop, stays clear of it. A 12-hour shift that starts on Saturday cannot reach Monday, so the week boundary itself is covered by the recurrence test above.
   - **Off-week Saturday:** an override on Sat 2026-12-19 is refused, because there is no shift that day.
