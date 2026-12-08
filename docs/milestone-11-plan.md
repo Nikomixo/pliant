@@ -1,6 +1,6 @@
 # Milestone 11: HTTP API over storage and planner
 
-Status: done (commits `7a81fcb`, `32a5ca9` and `fdbe499`). See "Findings" at the end.
+Status: done and closed (code: commits `7a81fcb`, `32a5ca9` and `fdbe499`; closing checklist: 384 tests pass, docs updated). See "Findings" at the end.
 
 **Problem:** the store and planner (milestone 10) can only be used from Python. The chat layer and the frontend need an HTTP interface, and a change must be checkable before it is saved: the chat layer shows the user what would happen ("your Tuesday sleep moves to 11:00 because of the doctor") and only saves after they agree.
 
