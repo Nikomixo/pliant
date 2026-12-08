@@ -61,20 +61,43 @@ The user decides which soft goals matter most. When they have not said, the solv
 - Keep functions small and explain non-obvious solver constraints in comments.
 - Never commit secrets. Use `.env` and keep `.env.example` up to date.
 - Commit often with clear messages.
-- Finishing a milestone includes updating `docs/capabilities.md` (status, covering tests, milestone) so it matches the code. Only mark a capability built if a test covers it.
+- Keep imports inside the layers in `docs/design/architecture.md`; `backend/tests/test_architecture.py` enforces them. The LLM layer never imports the solver.
+- **Closing checklist** for every milestone, after its code is committed:
+  1. Run pytest and report the result.
+  2. Update `docs/capabilities.md` (status, covering tests, milestone; only mark a capability built if a test covers it), `docs/known-gaps.md` with anything the build exposed, `README.md` with how to run anything new and its settings, and the status line at the top of the milestone's plan.
+  3. Update this file's layout and milestone status.
+  4. Update `docs/roadmap.md`.
+  5. Commit each doc change separately.
+
+## Status
+
+Milestones 1 to 11 are done: the solver (reference scenarios 1 to 7, consecutive weeks, buffers), storage (milestone 10) and the local HTTP API (milestone 11). What comes next, in order, is in `docs/roadmap.md`; what the system can and cannot do is in `docs/capabilities.md` and `docs/known-gaps.md`.
 
 ## Layout
 
 ```
 pliant/
   CLAUDE.md
-  README.md
+  README.md               # setup, running the tests, demos and the API
   .env.example
   .gitignore
-  requirements.txt
+  pytest.ini
+  requirements.txt        # app dependencies
+  requirements-dev.txt    # plus test-only dependencies (httpx)
   backend/
-    app/          # main.py (API), schema.py (rules), solver.py
-    tests/
-  frontend/       # later
-  docs/           # proposal, rubric, test notes
+    app/                  # flat for now; one folder per layer is planned
+                          # (docs/design/architecture.md has the module map)
+      schema.py config.py recurrence.py            # core
+      solver.py goals.py buffers.py priority.py
+      pauses.py shortfall.py changes.py boundary.py  # solver
+      storage.py planner.py                          # store
+      main.py api_models.py                          # api
+    data/                 # the SQLite database (ignored by git)
+    tests/                # pytest; reference scenarios, storage, API, layers
+  demo/                   # scripts that print solved weeks
+  frontend/               # later
+  docs/
+    milestone-N-plan.md   # one plan per milestone, with findings
+    capabilities.md known-gaps.md roadmap.md time-model.md
+    design/architecture.md
 ```
