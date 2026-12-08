@@ -21,7 +21,14 @@ from ortools.sat.python import cp_model
 
 from app.goals import GoalParts, Placement
 from app.recurrence import from_minutes, owner_rule_id
-from app.schema import Buffer, EventCategory, EventMatch, UnmetGoal
+from app.schema import (
+    Buffer,
+    EventCategory,
+    EventMatch,
+    SessionGoal,
+    SleepRule,
+    UnmetGoal,
+)
 
 # (rule id, category, start minutes, end minutes) of a fixed event
 FixedItem = tuple[str, EventCategory, int, int]
@@ -86,6 +93,13 @@ def movable_spans(placements: Sequence[Placement]) -> list[Span]:
              p.start_minutes + p.duration_minutes, fixed=False)
         for p in placements
     ]
+
+
+def covers_goal(rule: Buffer, goal: SleepRule | SessionGoal) -> bool:
+    """Whether either side of the buffer covers the goal's events."""
+    category = EventCategory.SLEEP if isinstance(goal, SleepRule) else goal.category
+    probe = Span(frozenset({goal.id}), frozenset({category}), 0, 0, fixed=False)
+    return matches(rule.first, probe) or matches(rule.then, probe)
 
 
 def pairs(rule: Buffer, spans: Sequence[Span]) -> list[tuple[Span, Span]]:

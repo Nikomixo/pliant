@@ -28,6 +28,10 @@ When the sessions do not all fit around the hard rules, a normal session
 goal places as many as fit and is reported with the rules that take the
 time (scenario 7). Only a `must` goal makes the week infeasible.
 
+User-supplied buffers (buffers.py) keep free time between kinds of event.
+Each is a soft goal ranked like the others; a buffer that is not kept is
+reported, never dropped silently.
+
 Weeks are solved one at a time. Given last week's final schedule
 (`last_week`), the week starts where last week really ended (boundary.py);
 without it the week is a loop. Next Monday's fixed events are always in
@@ -44,6 +48,14 @@ from itertools import combinations
 from ortools.sat.python import cp_model
 
 from app.boundary import carried_in, check_last_week, last_week_ends
+from app.buffers import (
+    add_buffer,
+    buffer_report,
+    covers_goal,
+    fixed_spans,
+    movable_spans,
+    schedule_spans,
+)
 from app.changes import compare_schedules
 from app.config import MOVE_COST, TIME_LIMIT_SECONDS
 from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
@@ -76,6 +88,7 @@ from app.recurrence import (
     to_minutes,
 )
 from app.schema import (
+    Buffer,
     Conflict,
     EventCategory,
     Facts,
@@ -140,6 +153,7 @@ def solve_week(
         raise ValueError("frozen_before needs the previous schedule: the past is unknown without it")
     check_overrides(rules)
     check_pauses(rules)
+    check_buffers(rules)
     rule_ids = {r.id for r in rules}
     fixed = [r for r in rules if isinstance(r, FixedEvent)]
     overrides = [r for r in rules if isinstance(r, Override)]
@@ -201,6 +215,7 @@ def solve_week(
         )
     unmet += shortfalls
     unmet += sleep_cut_by_others(snapshot, occurrences, week_start, goals, frozen, deadline, ends)
+    unmet += unkept_buffers(snapshot, goals, week_start, {r.id for r in fixed})
 
     events = read_events(snapshot, week_start)
     changes = []
@@ -265,6 +280,16 @@ def check_overrides(rules: Sequence[Rule]) -> None:
         if (o.rule_id, o.date) in targeted:
             raise ValueError(f"override '{o.id}': '{o.rule_id}' on {o.date} already has an override")
         targeted.add((o.rule_id, o.date))
+
+
+def check_buffers(rules: Sequence[Rule]) -> None:
+    """Raise if a buffer names a rule that does not exist, so the user is
+    asked again instead of the buffer silently covering nothing."""
+    rule_ids = {r.id for r in rules}
+    for b in (r for r in rules if isinstance(r, Buffer)):
+        for side in (b.first, b.then):
+            if side is not None and side.rule_id is not None and side.rule_id not in rule_ids:
+                raise ValueError(f"buffer '{b.id}': there is no rule '{side.rule_id}'")
 
 
 def check_not_started(
@@ -480,6 +505,19 @@ def build_model(
         if isinstance(goal, SleepRhythmRule):
             parts[goal.id] = add_sleep_rhythm(model, goal, sleep_parts, last_week)
 
+    # Buffers act on every event, so they come last: the fixed events (a
+    # shift joined with its commutes) and every sleep and session.
+    buffers = [g for g in goals if isinstance(g, Buffer)]
+    if buffers:
+        fixed_items = [
+            (o.rule_id, o.category, to_minutes(o.start, week_start), to_minutes(o.end, week_start))
+            for o in occurrences
+        ]
+        movable = [p for part in parts.values() for p in part.placements]
+        spans = fixed_spans(fixed_items) + movable_spans(movable)
+        for goal in buffers:
+            parts[goal.id] = add_buffer(model, goal, spans)
+
     for goal in goals:
         placements += parts[goal.id].placements
         intervals += parts[goal.id].intervals
@@ -651,9 +689,10 @@ def explain_unmet(
     alone is reported with its own reason. If every goal fits alone, they
     only fail together: all are reported, so the user can say which one wins.
     """
-    # Rhythm last: it is only checked once sleep itself is known to fit.
-    hard = [g for g in goals if not isinstance(g, SleepRhythmRule)]
-    hard += [g for g in goals if isinstance(g, SleepRhythmRule) and is_must(g)]
+    # Rhythm and buffers last: they are only checked once the goals they act
+    # on are known to fit. Only `must` ones are hard.
+    hard = [g for g in goals if not isinstance(g, SleepRhythmRule | Buffer)]
+    hard += [g for g in goals if isinstance(g, SleepRhythmRule | Buffer) and is_must(g)]
     sleep_rules = [g for g in goals if isinstance(g, SleepRule)]
 
     alone_fails = []
@@ -662,6 +701,11 @@ def explain_unmet(
             if any(f.rule_id in {s.id for s in sleep_rules} for f in alone_fails):
                 continue  # sleep itself does not fit; that is the reason to report
             needed = [goal, *sleep_rules]
+        elif isinstance(goal, Buffer):
+            covered = [g for g in goals if isinstance(g, SleepRule | SessionGoal) and covers_goal(goal, g)]
+            if any(f.rule_id in {g.id for g in covered} for f in alone_fails):
+                continue  # what the buffer acts on does not fit; report that
+            needed = [goal, *covered]
         else:
             needed = [goal]
         if not fits(occurrences, week_start, needed, frozen, blocked, last_week):
@@ -876,6 +920,20 @@ def least_sleep_shortfall(
     return int(solver.objective_value) * SLOT_MINUTES
 
 
+def unkept_buffers(
+    snapshot: Snapshot, goals: list[SoftGoal], week_start: date, fixed_ids: set[str]
+) -> list[UnmetGoal]:
+    """A report for each buffer the final schedule does not keep, including
+    between two fixed events, which the solver could not change."""
+    buffers = [g for g in goals if isinstance(g, Buffer)]
+    if not buffers:
+        return []
+    items = [(p.rule_id, p.category, start, start + duration) for p, start, duration in snapshot]
+    spans = schedule_spans(items, fixed_ids)
+    reports = (buffer_report(b, spans, week_start, WEEK_MINUTES) for b in buffers)
+    return [r for r in reports if r is not None]
+
+
 def alone_reason(goal: SoftGoal) -> str:
     if isinstance(goal, SessionGoal):
         return (
@@ -885,6 +943,8 @@ def alone_reason(goal: SoftGoal) -> str:
     if isinstance(goal, SleepRule):
         hours = (goal.target_minutes if is_must(goal) else goal.min_minutes) / 60
         return f"there is no room for {hours:g} hours of sleep every day around the fixed events"
+    if isinstance(goal, Buffer):
+        return f"the {goal.minutes}-minute buffer cannot be kept around the fixed events"
     return "sleep cannot start at the same time every day around the fixed events"
 
 
