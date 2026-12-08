@@ -1,6 +1,6 @@
 # What Pliant can do today
 
-As of milestone 10 (storage). Updating this file is part of finishing every milestone (CLAUDE.md, "Working agreements").
+As of milestone 11 (HTTP API). Updating this file is part of finishing every milestone (CLAUDE.md, "Working agreements").
 
 **Status** is one of:
 - **built**: working, and covered by the tests named in the row
@@ -11,7 +11,7 @@ A capability is only marked built if a test covers it. Tests are named as `file:
 
 **Rubric:** the course rubric is not in the repo yet (CLAUDE.md expects it in `docs/`). The rubric column is left as "—" until it is added, so rows are not matched to rubric criteria by guesswork.
 
-Everything below is the solver and storage, used from Python. There is no chat, API or app yet, so the example sentences are what the user will say once the chat layer exists. Today the same rules are written as Python objects (see "How to try it").
+The solver and storage can be used from Python or through the local HTTP API. There is no chat or app yet, so the example sentences are what the user will say once the chat layer exists. Today the same rules are written as Python objects or JSON (see "How to try it").
 
 ## Scheduling
 
@@ -56,8 +56,12 @@ Everything below is the solver and storage, used from Python. There is no chat, 
 
 | Capability | Status | Example sentence | Tests | Milestone | Rubric |
 |---|---|---|---|---|---|
-| HTTP API: preview and apply changes, read weeks and history | planned (in progress) | — | — | 11 | — |
+| HTTP API: read rules, facts, revisions and weeks with their history; change rules and facts; plan weeks | built (local only, no authentication) | — | `test_api::test_apply_saves_a_revision_and_new_versions`, `test_api::test_rules_and_facts_now_and_as_of_a_revision`, `test_api::test_shortcuts_each_make_one_revision_and_replan` | 11 | — |
+| Preview a change before saving it, and save only what was previewed | built | "What would happen if I add a doctor's appointment Tuesday?" | `test_api::test_preview_saves_nothing_and_matches_what_apply_saves`, `test_api::test_apply_with_the_fingerprint_of_another_change_is_refused`, `test_planner::test_prepare_saves_nothing_and_commit_saves_what_was_prepared` | 11 | — |
+| Two changes made at once never undo each other | built | — | `test_api::test_a_second_change_on_the_same_base_is_stale`, `test_planner::test_a_change_prepared_before_another_was_saved_is_stale` | 11 | — |
+| Every error has a code the chat layer can act on (for example, offer to resolve a clash) | built | — | `test_api::test_every_error_code`, `test_api::test_a_hard_clash_names_the_rules_and_dates` | 11 | — |
 | Plain-language input: the LLM turns what the user says into rules | planned | any of the above | — | after 12 | — |
+| Authentication, so the API can be used beyond this machine | planned | — | — | before any exposure | — |
 | Clarifying questions, only when the answer changes the schedule | planned | "Does your shift still end at 7:30?" | — | after 12 | — |
 | Mobile app (PWA) | planned | — | — | later | — |
 | Google Calendar sync | planned; needs daylight saving time first (gap 1) | — | — | later | — |
@@ -69,7 +73,8 @@ The full list, with reasons, is in [known-gaps.md](known-gaps.md). The most impo
 - Daylight saving time is not handled, so overnight durations are off by an hour twice a year (gap 1).
 - A missing commute is scheduled as 0 minutes until it is given (gap 2).
 - No relative timing ("after work"), no asking which goal wins, and no night sleep on days off (gaps 3 to 5).
-- No chat, API or app yet: rules are written as Python objects.
+- No chat or app yet: rules are written as Python objects or sent to the API as JSON.
+- The API has no authentication, so it only listens on this machine.
 
 ## How to try it
 
@@ -82,3 +87,5 @@ From the repo root, with the virtual environment set up:
 ```
 
 The demos print each solved week, the changes and their causes, and any join problems between weeks. See [demo/](../demo/).
+
+To try the API, start it from the `backend` folder with `..\.venv\Scripts\python -m app.main` and open `http://127.0.0.1:8000/docs`. See the [README](../README.md).

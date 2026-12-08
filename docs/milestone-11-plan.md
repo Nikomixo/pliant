@@ -1,6 +1,6 @@
 # Milestone 11: HTTP API over storage and planner
 
-Status: approved (D1 to D7 as written, with additions); being built.
+Status: done (commits `7a81fcb`, `32a5ca9` and `fdbe499`). See "Findings" at the end.
 
 **Problem:** the store and planner (milestone 10) can only be used from Python. The chat layer and the frontend need an HTTP interface, and a change must be checkable before it is saved: the chat layer shows the user what would happen ("your Tuesday sleep moves to 11:00 because of the doctor") and only saves after they agree.
 
@@ -160,3 +160,13 @@ The general `Modify` rule (`milestone-6-plan.md`) becomes milestone 12, right af
 - **D5. Status codes:** a refused preview answers 200 with `accepted: false`, a refused apply answers 409, and a saved apply answers 201.
 - **D6. No host setting.** The bind address is fixed at `127.0.0.1` until authentication exists.
 - **D7. `httpx` as a test dependency**, in `requirements-dev.txt`.
+
+## Findings
+
+1. **Preview and apply agreed in every test.** The fingerprint only differed where a test made it differ on purpose. The solver's single worker and fixed seed make re-solving on apply safe in practice.
+2. **The stale check runs three times:** before solving (a stale request is not worth solving), right after `prepare_change` reads the store (a change saved between the two), and under the write lock in `commit_change`. Only the last one is needed for correctness; the first two save a pointless solve and give the error sooner.
+3. **Status codes of the shortcuts.** `POST` endpoints that save answer 201; `PUT /facts` and `DELETE /rules/{id}` answer 200 with the same body.
+4. **A wrong HTTP method** answers `invalid_request` with status 405, the only code whose status is not the one in `ERROR_STATUS`. Unknown paths answer `not_found`.
+5. **What the access log shows.** No bodies, but paths and queries: `DELETE /rules/{id}?now=...&base_revision=...` puts a rule id and a time in the log. Rule ids are short labels (`doctor`), not the user's words; the note and the rule titles never reach the log (tested).
+6. **A run of the real server** (`python -m app.main`) bound to 127.0.0.1 and answered `/health`. It also caught an ungrammatical 404 message, now fixed.
+7. **Test time:** the 29 API tests add about 27 seconds; the suite is 357 tests in about 90 s. Most of it is solving. If it keeps growing, the slowest scenario tests could be marked and skipped in quick runs.
