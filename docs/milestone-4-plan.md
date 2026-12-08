@@ -1,6 +1,6 @@
 # Milestone 4: appointment, re-balancing and explanations (scenario 4)
 
-Status: in progress.
+Status: done (commits `26b00aa` to `eb6fa1e`). See "Findings" at the end.
 
 **Scenario 4:** a doctor's appointment next Tuesday at 10 AM. The week re-balances and the change is explained.
 
@@ -84,3 +84,12 @@ No new dependencies.
 - Explanations as sentences (chat).
 - Buffers for getting ready around sleep.
 - **Travel time to appointments.** Only work has commute blocks; time to get to and from the doctor is deferred.
+
+## Findings
+
+1. **Only Tuesday's sleep moves.** In the week of 2026-12-14 the first schedule has every sleep at 09:00 to 17:00. Adding the doctor moves only Tuesday's sleep, to 11:00 to 19:00, and the change names `doctor`. This fixes milestone 3's Finding 1.
+2. **A cancellation is explained as re-balancing.** When the appointment is deleted, Tuesday's sleep moves back. Nothing new sits in its old slot, so by the cause rule its reason is "moved to re-balance the week", while the doctor is reported as removed because its rule was deleted. The chat layer can link the two, since they happen on the same day, but the solver code does not claim it.
+3. **Moves are never locked in.** Only each goal's own penalty is locked after its pass. A later goal can still move an event, but only if it gains more than its own exchange rate. The final pass then removes any moves that were not needed.
+4. **Sessions can make room for each other.** When clustered workouts are spread out, a session can land in another session's old slot, so that change names `exercise` as its cause. The test accepts that; any other rule would be wrong.
+5. **Workouts at odd hours.** With nothing saying when the user is awake, the off week puts a workout at Monday 03:00. Time-of-day preferences, and buffers around sleep (milestone 3, Finding 2), are still needed.
+6. **Changes ignore events that start before the week.** These are last week's events, or the copy of this week's last sleep. Comparing them would report a Sunday sleep move twice.
