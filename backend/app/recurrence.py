@@ -5,10 +5,11 @@ converts between datetimes and solver minutes, so the daylight-saving fix
 described in docs/time-model.md only has to touch this file.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
+from app.schema import EventCategory, FixedEvent, Override, Recurrence, Weekday
 
 MINUTES_PER_DAY = 24 * 60
 DAYS_PER_WEEK = 7
@@ -27,6 +28,7 @@ class Occurrence:
     category: EventCategory
     start: datetime
     end: datetime
+    override_id: str | None = None  # the override that set these times
 
 
 def monday_of(day: date) -> date:
@@ -49,18 +51,27 @@ def occurs_on(recurrence: Recurrence, day: date) -> bool:
     return True
 
 
-def occurrence_on(event: FixedEvent, day: date) -> Occurrence:
-    start = datetime.combine(day, event.start_time)
-    return Occurrence(event.id, event.title, event.category, start, start + event.duration)
+def occurrence_on(event: FixedEvent, day: date, override: Override | None = None) -> Occurrence:
+    """The event's occurrence starting on `day`, with the override's times
+    instead of the rule's if one is given."""
+    timing = override or event
+    start = datetime.combine(day, timing.start_time)
+    return Occurrence(
+        event.id, event.title, event.category, start, start + timing.duration,
+        override.id if override else None,
+    )
 
 
 def commute_blocks(work: Occurrence, commute_minutes: int) -> list[Occurrence]:
     """The trip to work right before a shift and the trip home right after."""
     trip = timedelta(minutes=commute_minutes)
     rule_id = work.rule_id + COMMUTE_SUFFIX
+    # A commute follows its shift, so it carries the shift's override too.
     return [
-        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.start - trip, work.start),
-        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.end, work.end + trip),
+        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.start - trip, work.start,
+                   work.override_id),
+        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.end, work.end + trip,
+                   work.override_id),
     ]
 
 
@@ -70,10 +81,17 @@ def owner_rule_id(rule_id: str) -> str:
 
 
 def expand_week(
-    events: list[FixedEvent], week_start: date, commute_minutes: int = 0
+    events: list[FixedEvent],
+    week_start: date,
+    commute_minutes: int = 0,
+    overrides: Sequence[Override] = (),
 ) -> list[Occurrence]:
     """All occurrences that overlap the week starting Monday `week_start`,
     plus a commute block before and after every work occurrence.
+
+    An override replaces the times of the one occurrence it targets. Commute
+    blocks are added afterwards, so they follow an overridden shift. The
+    overrides are assumed valid (see solver.check_overrides).
 
     Days from the Sunday before to the Monday after are checked, then
     anything outside the week is dropped:
@@ -85,12 +103,13 @@ def expand_week(
     if week_start.weekday() != Weekday.MON:
         raise ValueError(f"week_start must be a Monday, got {week_start:%A %Y-%m-%d}")
 
+    by_occurrence = {(o.rule_id, o.date): o for o in overrides}
     candidates = []
     for offset in range(-1, DAYS_PER_WEEK + 1):
         day = week_start + timedelta(days=offset)
         for event in events:
             if occurs_on(event.recurrence, day):
-                candidates.append(occurrence_on(event, day))
+                candidates.append(occurrence_on(event, day, by_occurrence.get((event.id, day))))
 
     if commute_minutes > 0:
         work = [o for o in candidates if o.category == EventCategory.WORK]

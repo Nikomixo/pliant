@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.recurrence import expand_week, from_minutes, to_minutes
-from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
+from app.schema import EventCategory, FixedEvent, Override, Recurrence, Weekday
 from conftest import ANCHOR_WEEK, THIS_SATURDAY
 
 
@@ -132,3 +132,42 @@ def test_commute_for_next_monday_shift_lands_this_sunday():
     assert [(o.category, o.start, o.end) for o in occs] == [
         (EventCategory.COMMUTE, datetime(2026, 12, 13, 23, 45), datetime(2026, 12, 14, 0, 15)),
     ]
+
+
+def late_start(rule_id: str, day: date, start: time, end: time) -> Override:
+    return Override(id="late", rule_id=rule_id, date=day, start_time=start, end_time=end)
+
+
+def test_override_replaces_only_its_occurrence(scenario1_rules):
+    wednesday = date(2026, 12, 16)
+    override = late_start("shift-weekly", wednesday, time(21), time(9, 30))
+    occs = expand_week(scenario1_rules, date(2026, 12, 14), overrides=[override])
+    shifted = [o for o in occs if o.override_id == "late"]
+    assert [(o.start, o.end) for o in shifted] == [
+        (datetime(2026, 12, 16, 21), datetime(2026, 12, 17, 9, 30)),
+    ]
+    others = [o.start for o in occs if o.override_id is None]
+    assert others == [datetime(2026, 12, 17, 19), datetime(2026, 12, 18, 19)]
+
+
+def test_commute_follows_an_overridden_shift(scenario1_rules):
+    override = late_start("shift-weekly", date(2026, 12, 16), time(21), time(9, 30))
+    occs = expand_week(scenario1_rules, date(2026, 12, 14), commute_minutes=30, overrides=[override])
+    commutes = [(o.start, o.end) for o in occs if o.category == EventCategory.COMMUTE and o.override_id]
+    assert commutes == [
+        (datetime(2026, 12, 16, 20, 30), datetime(2026, 12, 16, 21)),
+        (datetime(2026, 12, 17, 9, 30), datetime(2026, 12, 17, 10)),
+    ]
+
+
+def test_override_on_sunday_before_the_week_applies_to_monday_spill():
+    sunday_night = FixedEvent(
+        id="sun", title="Night shift", category=EventCategory.WORK,
+        start_time=time(22, 0), end_time=time(6, 0),
+        recurrence=Recurrence(weekdays={Weekday.SUN}),
+    )
+    # The Sunday before ANCHOR_WEEK, made to start an hour later and end two hours later.
+    override = late_start("sun", ANCHOR_WEEK - timedelta(days=1), time(23, 0), time(8, 0))
+    first = expand_week([sunday_night], ANCHOR_WEEK, overrides=[override])[0]
+    assert first.override_id == "late"
+    assert first.end == datetime.combine(ANCHOR_WEEK, time(8, 0))
