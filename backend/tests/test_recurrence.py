@@ -152,10 +152,10 @@ def test_late_start_moves_the_start_only(scenario1_rules):
 def test_late_start_moves_only_the_commute_before_the_shift(scenario1_rules):
     late = override("shift-weekly", date(2026, 12, 16), time(21))
     occs = expand_week(scenario1_rules, date(2026, 12, 14), commute_minutes=30, overrides=[late])
-    commutes = [(o.start, o.end) for o in occs if o.category == EventCategory.COMMUTE and o.override_id]
-    assert commutes == [
-        (datetime(2026, 12, 16, 20, 30), datetime(2026, 12, 16, 21)),
-        (datetime(2026, 12, 17, 7, 30), datetime(2026, 12, 17, 8)),  # home: unchanged
+    wednesday = [o for o in occs if o.category == EventCategory.COMMUTE and o.start.day in (16, 17)]
+    assert [(o.start, o.end, o.override_id) for o in wednesday][:2] == [
+        (datetime(2026, 12, 16, 20, 30), datetime(2026, 12, 16, 21), "late"),
+        (datetime(2026, 12, 17, 7, 30), datetime(2026, 12, 17, 8), None),  # home: unchanged
     ]
 
 

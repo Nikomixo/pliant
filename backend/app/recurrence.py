@@ -71,16 +71,22 @@ def occurrence_on(event: FixedEvent, day: date, override: Override | None = None
     )
 
 
-def commute_blocks(work: Occurrence, commute_minutes: int) -> list[Occurrence]:
-    """The trip to work right before a shift and the trip home right after."""
+def commute_blocks(
+    work: Occurrence, commute_minutes: int, normal: Occurrence | None = None
+) -> list[Occurrence]:
+    """The trip to work right before a shift and the trip home right after.
+
+    `normal` is the shift as its rule sets it, when an override changed it.
+    A trip carries the override only if the override moved its end of the
+    shift: a late start moves the trip to work, not the trip home.
+    """
     trip = timedelta(minutes=commute_minutes)
     rule_id = work.rule_id + COMMUTE_SUFFIX
-    # A commute follows its shift, so it carries the shift's override too.
+    to_work = work.override_id if normal is None or work.start != normal.start else None
+    home = work.override_id if normal is None or work.end != normal.end else None
     return [
-        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.start - trip, work.start,
-                   work.override_id),
-        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.end, work.end + trip,
-                   work.override_id),
+        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.start - trip, work.start, to_work),
+        Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.end, work.end + trip, home),
     ]
 
 
@@ -114,16 +120,21 @@ def expand_week(
 
     by_occurrence = {(o.rule_id, o.date): o for o in overrides}
     candidates = []
+    normal_times = {}  # overridden occurrence -> its normal occurrence
     for offset in range(-1, DAYS_PER_WEEK + 1):
         day = week_start + timedelta(days=offset)
         for event in events:
-            if occurs_on(event.recurrence, day):
-                candidates.append(occurrence_on(event, day, by_occurrence.get((event.id, day))))
+            if not occurs_on(event.recurrence, day):
+                continue
+            occ = occurrence_on(event, day, by_occurrence.get((event.id, day)))
+            if occ.override_id:
+                normal_times[occ] = occurrence_on(event, day)
+            candidates.append(occ)
 
     if commute_minutes > 0:
         work = [o for o in candidates if o.category == EventCategory.WORK]
         for occ in work:
-            candidates.extend(commute_blocks(occ, commute_minutes))
+            candidates.extend(commute_blocks(occ, commute_minutes, normal_times.get(occ)))
 
     window_start = datetime.combine(week_start, time.min)
     window_end = window_start + timedelta(days=DAYS_PER_WEEK)
