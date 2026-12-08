@@ -16,6 +16,9 @@ Cause rules for a moved or resized event:
 A paused rule names its pause: a fixed event or commute removed because its
 day is paused, a session removed because a pause lowered the week's count,
 and a session moved off a paused day.
+
+A session dropped because its goal no longer fits in full (scenario 7) names
+what now occupies its old slot, or else the rules its goal's report names.
 """
 
 from collections import defaultdict
@@ -24,7 +27,7 @@ from datetime import date, datetime, time, timedelta
 
 from app.pauses import pause_covering, week_days
 from app.recurrence import COMMUTE_SUFFIX, owner_rule_id
-from app.schema import Change, Pause, ScheduledEvent
+from app.schema import Change, Pause, ScheduledEvent, UnmetGoal
 
 REBALANCED = "moved to re-balance the week"
 
@@ -36,13 +39,15 @@ def compare_schedules(
     rule_ids: Collection[str],
     fixed_ids: Collection[str] = (),
     pauses: Sequence[Pause] = (),
+    shortfalls: Sequence[UnmetGoal] = (),
 ) -> list[Change]:
     """Every difference between `before` and `after`, with its cause.
 
     `rule_ids` are the rules that exist now, so a removed event can say
     whether its rule was deleted. `fixed_ids` are the fixed-event rules
     among them (commutes belong to their shift's rule). `pauses` are the
-    pauses in force, so a change they caused can name them. Only events that start inside the week are
+    pauses in force, so a change they caused can name them. `shortfalls`
+    are the reports of session goals that lost sessions. Only events that start inside the week are
     compared: anything starting earlier is last week's (or a copy of this
     week's last sleep) and would be reported twice.
     """
@@ -59,7 +64,12 @@ def compare_schedules(
         return _pause_for(event, pauses, fixed_ids, week_start, removed)
 
     changes = [_added(e) for e in added]
-    changes += [_removed(e, rule_ids, paused_by(e, True)) for e in removed]
+    short = {u.rule_id: u for u in shortfalls}
+    changes += [
+        _dropped(e, short[e.rule_id], arrivals) if e.rule_id in short and not paused_by(e, True)
+        else _removed(e, rule_ids, paused_by(e, True))
+        for e in removed
+    ]
     changes += [
         _changed(old, new, arrivals, fixed_ids, paused_by(old, False)) for old, new in pairs
     ]
@@ -117,6 +127,19 @@ def _removed(event: ScheduledEvent, rule_ids: Collection[str], pause: Pause | No
         kind="removed", **_identity(event),
         before_start=event.start, before_end=event.end,
         caused_by=(owner,), reason=reason,
+    )
+
+
+def _dropped(event: ScheduledEvent, report: UnmetGoal, arrivals: list[ScheduledEvent]) -> Change:
+    """A session left out because its goal no longer fits in full."""
+    caused_by = tuple(sorted({
+        owner_rule_id(e.rule_id) for e in arrivals
+        if e.start < event.end and event.start < e.end
+    })) or report.conflicts_with
+    return Change(
+        kind="removed", **_identity(event),
+        before_start=event.start, before_end=event.end,
+        caused_by=caused_by, reason=report.reason,
     )
 
 

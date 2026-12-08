@@ -192,3 +192,30 @@ def test_a_session_moved_from_a_free_day_does_not_blame_the_pause():
 def test_a_shift_removed_on_an_unpaused_day_does_not_blame_the_pause():
     [removed] = compare_paused([shift_event(15, 19, 23)], [], trip(16, 16))
     assert removed.caused_by == ("shift",)
+
+
+def short_report(conflicts=("shift", "sleep")):
+    from app.schema import UnmetGoal
+
+    return UnmetGoal(rule_id="exercise", reason="only 1 of 2 sessions fit: ...",
+                     conflicts_with=conflicts, sessions_placed=1)
+
+
+def compare_short(before, after):
+    return compare_schedules(before, after, WEEK, {"sleep", "exercise", "doctor", "shift"},
+                             fixed_ids={"doctor", "shift"}, shortfalls=[short_report()])
+
+
+def test_a_dropped_session_names_what_took_its_slot():
+    doctor = event("doctor", 15, 18, 19, EventCategory.APPOINTMENT)
+    session = event("exercise", 15, 18, 19, EventCategory.EXERCISE)
+    changes = compare_short([session], [doctor])
+    [dropped] = [c for c in changes if c.rule_id == "exercise"]
+    assert dropped.kind == "removed"
+    assert dropped.caused_by == ("doctor",)
+    assert dropped.reason.startswith("only 1 of 2")
+
+
+def test_a_dropped_session_with_a_free_slot_names_the_conflicting_rules():
+    [dropped] = compare_short([event("exercise", 15, 18, 19, EventCategory.EXERCISE)], [])
+    assert dropped.caused_by == ("shift", "sleep")
