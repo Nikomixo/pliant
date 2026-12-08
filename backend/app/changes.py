@@ -1,0 +1,128 @@
+"""Compare two schedules for the same week and explain what changed.
+
+Plain Python with no solver and no LLM: the facts behind an explanation come
+from the schedules themselves. The chat layer only phrases them.
+
+Cause rule: a moved or resized event names a cause only when its old slot
+now overlaps an event that is new or moved in the new schedule. That event's
+rule is the cause. This chains naturally: a session pushed out by a moved
+sleep names the sleep, whose own change names what pushed it. If nothing
+new overlaps the old slot, the event moved to re-balance the week.
+"""
+
+from collections import defaultdict
+from collections.abc import Collection, Sequence
+from datetime import date, datetime, time
+
+from app.recurrence import owner_rule_id
+from app.schema import Change, ScheduledEvent
+
+REBALANCED = "moved to re-balance the week"
+
+
+def compare_schedules(
+    before: Sequence[ScheduledEvent],
+    after: Sequence[ScheduledEvent],
+    week_start: date,
+    rule_ids: Collection[str],
+) -> list[Change]:
+    """Every difference between `before` and `after`, with its cause.
+
+    `rule_ids` are the rules that exist now, so a removed event can say
+    whether its rule was deleted. Only events that start inside the week are
+    compared: anything starting earlier is last week's (or a copy of this
+    week's last sleep) and would be reported twice.
+    """
+    begin = datetime.combine(week_start, time.min)
+    before = [e for e in before if e.start >= begin]
+    after = [e for e in after if e.start >= begin]
+    pairs, added, removed = match_events(before, after)
+
+    # Events now sitting somewhere they were not before. Only these can push
+    # another event out of its old slot.
+    arrivals = added + [new for _, new in pairs]
+
+    changes = [_added(e) for e in added]
+    changes += [_removed(e, rule_ids) for e in removed]
+    changes += [_changed(old, new, arrivals) for old, new in pairs]
+    return sorted(changes, key=_sort_key)
+
+
+def match_events(
+    before: list[ScheduledEvent], after: list[ScheduledEvent]
+) -> tuple[list[tuple[ScheduledEvent, ScheduledEvent]], list[ScheduledEvent], list[ScheduledEvent]]:
+    """Pair old and new events of the same rule.
+
+    Unchanged events are paired first and dropped. The rest of each rule's
+    events are paired in time order; any left over were added or removed.
+    Returns (changed pairs, added, removed).
+    """
+    old_by_rule, new_by_rule = defaultdict(list), defaultdict(list)
+    for e in before:
+        old_by_rule[e.rule_id].append(e)
+    for e in after:
+        new_by_rule[e.rule_id].append(e)
+
+    pairs, added, removed = [], [], []
+    for rule_id in sorted(old_by_rule.keys() | new_by_rule.keys()):
+        unchanged = {_slot(e) for e in old_by_rule[rule_id]} & {_slot(e) for e in new_by_rule[rule_id]}
+        old = sorted((e for e in old_by_rule[rule_id] if _slot(e) not in unchanged), key=_slot)
+        new = sorted((e for e in new_by_rule[rule_id] if _slot(e) not in unchanged), key=_slot)
+        pairs += zip(old, new)
+        removed += old[len(new):]
+        added += new[len(old):]
+    return pairs, added, removed
+
+
+def _added(event: ScheduledEvent) -> Change:
+    owner = owner_rule_id(event.rule_id)
+    return Change(
+        kind="added", **_identity(event),
+        after_start=event.start, after_end=event.end,
+        caused_by=(owner,), reason=f"new event from rule '{owner}'",
+    )
+
+
+def _removed(event: ScheduledEvent, rule_ids: Collection[str]) -> Change:
+    owner = owner_rule_id(event.rule_id)
+    if owner in rule_ids:
+        reason = f"rule '{owner}' no longer places it here"
+    else:
+        reason = f"rule '{owner}' was deleted"
+    return Change(
+        kind="removed", **_identity(event),
+        before_start=event.start, before_end=event.end,
+        caused_by=(owner,), reason=reason,
+    )
+
+
+def _changed(old: ScheduledEvent, new: ScheduledEvent, arrivals: list[ScheduledEvent]) -> Change:
+    blockers = [
+        e for e in arrivals
+        if e is not new and e.start < old.end and old.start < e.end
+    ]
+    if blockers:
+        names = " and ".join(f"{e.title} ({e.start:%a %H:%M}-{e.end:%H:%M})" for e in blockers)
+        reason = f"{names} now occupies its old time"
+    else:
+        reason = REBALANCED
+    return Change(
+        kind="moved" if new.start != old.start else "resized",
+        **_identity(new),
+        before_start=old.start, before_end=old.end,
+        after_start=new.start, after_end=new.end,
+        caused_by=tuple(sorted({owner_rule_id(e.rule_id) for e in blockers})),
+        reason=reason,
+    )
+
+
+def _slot(event: ScheduledEvent) -> tuple[datetime, datetime]:
+    return event.start, event.end
+
+
+def _identity(event: ScheduledEvent) -> dict:
+    return dict(rule_id=event.rule_id, title=event.title, category=event.category)
+
+
+def _sort_key(change: Change) -> tuple:
+    return (change.after_start or change.before_start, change.rule_id, change.kind)

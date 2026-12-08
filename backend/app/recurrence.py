@@ -13,6 +13,10 @@ from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
 MINUTES_PER_DAY = 24 * 60
 DAYS_PER_WEEK = 7
 
+# Commute blocks get the work rule's id plus this suffix, so they can be
+# traced back to the shift they surround.
+COMMUTE_SUFFIX = ":commute"
+
 
 @dataclass(frozen=True)
 class Occurrence:
@@ -53,11 +57,16 @@ def occurrence_on(event: FixedEvent, day: date) -> Occurrence:
 def commute_blocks(work: Occurrence, commute_minutes: int) -> list[Occurrence]:
     """The trip to work right before a shift and the trip home right after."""
     trip = timedelta(minutes=commute_minutes)
-    rule_id = f"{work.rule_id}:commute"
+    rule_id = work.rule_id + COMMUTE_SUFFIX
     return [
         Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.start - trip, work.start),
         Occurrence(rule_id, "Commute", EventCategory.COMMUTE, work.end, work.end + trip),
     ]
+
+
+def owner_rule_id(rule_id: str) -> str:
+    """The stored rule an event comes from (a commute belongs to its shift)."""
+    return rule_id.removesuffix(COMMUTE_SUFFIX)
 
 
 def expand_week(
