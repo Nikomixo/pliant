@@ -1,6 +1,6 @@
 # Milestone 9: user-supplied buffers between events
 
-Status: planned.
+Status: done (commits `80e0978` to `65c8229`). See "Findings" at the end.
 
 **Problem** (`known-gaps.md`, "No buffers around sleep"): the solver puts events back to back. Sleep can end the minute the commute starts, and exercise can start the minute the user gets home from work. Nothing leaves time to wake up, get ready, wind down, or catch a breath.
 
@@ -112,3 +112,15 @@ No new dependencies.
 - Buffers that depend on the event, such as "longer after a 12-hour shift".
 - Naming the buffer as the cause of a moved event in the change list (moves it causes read as re-balancing).
 - The general `Modify` rule (milestone 10, outlined in `docs/milestone-6-plan.md`).
+
+## Findings
+
+1. **Every planned buffer is kept in the reference week.** In the on week of 2026-12-21 (scenarios 1-3, 30-minute commute), each buffer from the tests is kept with no unmet goals: 60 minutes after getting home before exercise, 30 minutes from exercise to leaving for work, 30 minutes from exercise to sleep. All five buffers together are also kept: those three, plus 30 minutes after waking and a 30-minute wind-down before sleep.
+2. **One buffer can move the whole week's bedtime.** With "30 minutes from exercise to leaving for work", Thursday's session has to end by 18:00, so Thursday's sleep ends by 17:00. Because the rhythm keeps one bedtime, every bedtime moves from 9:30 to 9:00 AM, not just Thursday's. This is the rhythm working as designed: a buffer ranks above it, and moving all bedtimes together costs the rhythm nothing.
+3. **The solver keeps a buffer by moving whatever is cheapest, not always by delaying the event.** On the personal test week (`backend/scratch_my_schedule.py`, not committed), "30 minutes after getting home before exercise" moves bedtime from 8:45 to 7:45 AM, straight after the commute home, and moves Saturday's session to the afternoon. No buffer before sleep was asked for, so sleeping right after the commute is allowed. A user who wants time there adds a second buffer.
+4. **Sleep length beats a default buffer, and `must` reverses that.** With 8 free hours a night, a wind-down before sleep is reported as unmet ("only 0 of 30 minutes between busy (ends Mon 22:00) and sleep ..."), and sleep stays 8 hours. As `must`, every sleep starts at 22:30 and is 7.5 hours. With a hard 8-hour minimum, a `must` wind-down makes the week infeasible, with the buffer as the reason.
+5. **Two fixed events too close are reported, never infeasible.** Home from a shift at 08:00 with a dentist at 08:30 and a 60-minute buffer: the week is `optimal`, and the buffer is unmet, naming `shift-weekly` and `dentist`, "both fixed, so only changing one of them helps".
+6. **A buffer never lowers the session count.** In scenario 7 (sessions that do not all fit), the count search ignores soft buffers, so the sessions stay packed and the buffers that touch them are reported as unmet. Only a `must` buffer takes time away from the sessions.
+7. **Time limit and determinism (pairs between movable events).** Each reference scenario was solved for both weeks, linked, three times, with no buffers and then with all five buffers from finding 1 (two of them between movable events). Every solve was `optimal` and every repeat gave an identical result. The slowest solve with buffers took 2.0 s (scenario 7, against 0.6 s without), well inside the 10-second `TIME_LIMIT_SECONDS`; most stayed under 1.3 s. Buffers use the same one-worker, fixed-seed solver and the one shared deadline, so the existing caveat still applies: only a solve cut off by the wall clock on a very slow machine could differ between runs.
+8. **Earlier tests are unchanged** except the default-order test, which now checks relative order. The suite takes about 40 s (37 s before); the new solver tests take about 5 s.
+

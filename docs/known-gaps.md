@@ -8,7 +8,9 @@ milestone that fixed it in that milestone's plan. Numbers never change, so a
 number always means the same gap.
 
 Fixed so far: weeks solved in isolation did not join up, and scenario 7
-differed between weeks without explanation (both milestone 8).
+differed between weeks without explanation (both milestone 8, before
+numbers were fixed); 7, no buffers around sleep (milestone 9: the user
+states the buffers they want).
 
 ## Bugs
 
@@ -39,9 +41,6 @@ differed between weeks without explanation (both milestone 8).
    suits the reference user, who works nights (exercise at 2 to 4 AM is
    normal for them). A user on a day schedule might want to say "exercise
    in the afternoon" (milestone 4, finding 5).
-7. **No buffers around sleep.** Sleep can end the minute the commute starts;
-   there is no time to wake up, get ready, or wind down (milestone 3,
-   finding 2). Planned: user-supplied buffers, milestone 9.
 8. **One sleep a day.** No naps or split sleep, which matters for night-shift
    recovery.
 9. **Sessions are exactly the minimum.** "At least four, at least one hour"
