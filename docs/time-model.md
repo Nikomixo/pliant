@@ -10,7 +10,7 @@
 
 ## IMPORTANT: Daylight saving time is not handled yet
 
-**Status: known gap, high priority. Must be fixed before the schedule is used for real dates or synced to Google Calendar.**
+**Status: known gap, high priority. Must be fixed before the schedule is used for real dates.**
 
 The current model assumes every day is exactly 24 hours long. That is false twice a year in most US time zones, and the overnight shifts in reference scenario 1 are exactly the events that cross the change:
 
