@@ -70,6 +70,11 @@ class Recurrence(StrictModel):
             raise ValueError("until must not be before the anchor date")
         return self
 
+    @classmethod
+    def once(cls, day: date) -> "Recurrence":
+        """A one-off event on `day`, such as a doctor's appointment."""
+        return cls(weekdays={Weekday(day.weekday())}, anchor=day, until=day)
+
 
 class FixedEvent(StrictModel):
     """A hard event at a fixed wall-clock time, such as a work shift.
@@ -249,8 +254,45 @@ class UnmetGoal(StrictModel):
     reason: str
 
 
+class Change(StrictModel):
+    """One difference between the previous schedule and the new one.
+
+    Built by plain code comparing the two schedules (see changes.py), never
+    by the LLM. The chat layer only turns it into a sentence.
+
+    - added: only `after_*` is set; removed: only `before_*`.
+    - moved: the start changed; resized: same start, different length.
+    - caused_by: the rules responsible. For a moved or resized event these
+      are the rules of new or moved events that now overlap its old slot;
+      empty when nothing does (the week was re-balanced).
+    """
+
+    kind: Literal["added", "removed", "moved", "resized"]
+    rule_id: str
+    title: str
+    category: EventCategory
+    before_start: datetime | None = None
+    before_end: datetime | None = None
+    after_start: datetime | None = None
+    after_end: datetime | None = None
+    caused_by: tuple[str, ...] = ()
+    reason: str
+
+    @model_validator(mode="after")
+    def _check_times(self) -> "Change":
+        has_before = self.before_start is not None and self.before_end is not None
+        has_after = self.after_start is not None and self.after_end is not None
+        needs_before = self.kind != "added"
+        needs_after = self.kind != "removed"
+        if has_before != needs_before or has_after != needs_after:
+            raise ValueError(f"a {self.kind} change has the wrong before/after times")
+        return self
+
+
 class ScheduleResult(StrictModel):
     status: Literal["optimal", "feasible", "infeasible"]
+    # Monday of the week this schedule covers.
+    week_start: date | None = None
     events: tuple[ScheduledEvent, ...] = ()
     # Fixed rules that clash with each other.
     conflicts: tuple[Conflict, ...] = ()
@@ -258,6 +300,8 @@ class ScheduleResult(StrictModel):
     unmet: tuple[UnmetGoal, ...] = ()
     # Facts the schedule needed but did not have; a default was assumed.
     missing_facts: tuple[str, ...] = ()
+    # What changed since the previous schedule, and why (empty without one).
+    changes: tuple[Change, ...] = ()
 
     @property
     def unmet_goals(self) -> tuple[str, ...]:

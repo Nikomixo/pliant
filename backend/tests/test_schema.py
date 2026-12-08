@@ -1,9 +1,10 @@
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.schema import (
+    Change,
     EventCategory,
     Facts,
     FixedEvent,
@@ -208,3 +209,21 @@ def test_unmet_goal_ids_come_from_the_detailed_list():
         unmet=(UnmetGoal(rule_id="exercise", reason="does not fit"),),
     )
     assert result.unmet_goals == ("exercise",)
+
+
+def test_once_is_a_single_date():
+    tuesday = date(2026, 12, 15)
+    once = Recurrence.once(tuesday)
+    assert once.weekdays == {Weekday.TUE}
+    assert once.anchor == once.until == tuesday
+
+
+def test_change_times_must_match_its_kind():
+    at = datetime(2026, 12, 15, 10)
+    common = dict(rule_id="doctor", title="Doctor", category=EventCategory.APPOINTMENT, reason="r")
+    Change(kind="added", after_start=at, after_end=at + timedelta(hours=1), **common)
+    Change(kind="removed", before_start=at, before_end=at + timedelta(hours=1), **common)
+    with pytest.raises(ValidationError):
+        Change(kind="added", before_start=at, before_end=at + timedelta(hours=1), **common)
+    with pytest.raises(ValidationError):
+        Change(kind="moved", after_start=at, after_end=at + timedelta(hours=1), **common)
