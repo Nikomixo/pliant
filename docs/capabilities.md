@@ -1,6 +1,6 @@
 # What Pliant can do today
 
-As of milestone 11 (HTTP API). Updating this file is part of finishing every milestone (CLAUDE.md, "Working agreements").
+As of milestone 11 (HTTP API) and the folder refactor that followed it (one folder per layer; no behavior change). Updating this file is part of finishing every milestone (CLAUDE.md, "Working agreements").
 
 **Status** is one of:
 - **built**: working, and covered by the tests named in the row
@@ -9,15 +9,15 @@ As of milestone 11 (HTTP API). Updating this file is part of finishing every mil
 
 A capability is only marked built if a test covers it. Tests are named as `file::test`, in `backend/tests/`.
 
-**Rubric:** the rubric column names the criteria of [rubric.md](rubric.md) that a capability counts toward; a row may count toward more than one. "—" marks groundwork that no criterion measures on its own (the API, determinism, authentication).
+**Rubric:** the rubric column names the criteria of [rubric.md](rubric.md) that a capability counts toward; a row may count toward more than one. "—" marks groundwork that no criterion measures on its own (the API, determinism, the layer rules, authentication).
 
 Rows per rubric criterion, by status (a row is counted once under each criterion it names):
 
 | Criterion | Built | Partly built | Planned |
 |---|---|---|---|
-| Rule Expression | 4 | 0 | 2 |
+| Rule Expression | 4 | 0 | 3 |
 | Language Input | 0 | 0 | 3 |
-| Hard rule adherence | 5 | 0 | 0 |
+| Hard rule adherence | 5 | 0 | 1 |
 | Soft rule adherence | 7 | 0 | 0 |
 | Adapting to change | 3 | 1 | 0 |
 | Clarifying questions | 0 | 2 | 1 |
@@ -57,6 +57,7 @@ The solver and storage can be used from Python or through the local HTTP API. Th
 | Conflicting goals: ask which wins and remember the answer | partly built: conflicts are reported with every goal involved; nothing asks or stores the answer (gap 4) | "Sleep matters more than the fourth workout." | `test_scenario3::test_goals_that_only_fail_together_are_all_reported`, `test_scenario7::test_sleep_and_exercise_that_only_fail_together_keep_the_sleep_minimum` | 3, 7 | Clarifying questions |
 | Relative timing that moves with its event | planned (gap 3), no milestone yet | "Exercise after work." | — | — | Language Input, Rule Expression |
 | Flip to night sleep on days off, if the user wants it | planned (gap 5), no milestone yet | "On days off I want to sleep at night." | — | — | Rule Expression |
+| Travel time to appointments, as its own calendar block | planned (gap 13), no milestone yet; only work shifts get a commute | "The doctor's office is 20 minutes away." | — | — | Hard rule adherence, Rule Expression |
 | Temporary changes to any rule for a date range | planned; pauses are the built special case | "Sleep 10 hours a night this week." | — | 13 | Temporary overrides |
 
 ## Storage
@@ -74,6 +75,7 @@ The solver and storage can be used from Python or through the local HTTP API. Th
 | Capability | Status | Example sentence | Tests | Milestone | Rubric |
 |---|---|---|---|---|---|
 | HTTP API: read rules, facts, revisions and weeks with their history; change rules and facts; plan weeks | built (local only, no authentication) | — | `test_api::test_apply_saves_a_revision_and_new_versions`, `test_api::test_rules_and_facts_now_and_as_of_a_revision`, `test_api::test_shortcuts_each_make_one_revision_and_replan` | 11 | — |
+| Only the solver builds the schedule: the code is split into layers, and the future LLM layer may not import the solver or the store | built (enforced by a test; no exceptions allowed) | — | `test_architecture::test_imports_follow_the_layer_rules`, `test_architecture::test_a_forbidden_import_is_caught`, `test_architecture::test_the_exception_list_only_shrinks` | refactor, before 12 | — |
 | Preview a change before saving it, and save only what was previewed | built | "What would happen if I add a doctor's appointment Tuesday?" | `test_api::test_preview_saves_nothing_and_matches_what_apply_saves`, `test_api::test_apply_with_the_fingerprint_of_another_change_is_refused`, `test_planner::test_prepare_saves_nothing_and_commit_saves_what_was_prepared` | 11 | Control and recovery |
 | Two changes made at once never undo each other | built | — | `test_api::test_a_second_change_on_the_same_base_is_stale`, `test_planner::test_a_change_prepared_before_another_was_saved_is_stale` | 11 | Control and recovery |
 | Every error has a code the chat layer can act on (for example, offer to resolve a clash) | built | — | `test_api::test_every_error_code`, `test_api::test_a_hard_clash_names_the_rules_and_dates` | 11 | Control and recovery |
@@ -91,7 +93,9 @@ The full list, with reasons, is in [known-gaps.md](known-gaps.md). The most impo
 - A missing commute is scheduled as 0 minutes until it is given (gap 2).
 - No relative timing ("after work"), no asking which goal wins, and no night sleep on days off (gaps 3 to 5).
 - No chat or app yet: rules are written as Python objects or sent to the API as JSON.
-- The API has no authentication, so it only listens on this machine.
+- The API has no authentication, so it only listens on this machine (gap 14).
+- Applying a change can differ from its preview if the solver hit its time limit; sending the preview's fingerprint catches it (gap 15).
+- Only work shifts get travel time; appointments do not (gap 13).
 
 ## How to try it
 
@@ -100,7 +104,8 @@ From the repo root, with the virtual environment set up:
 ```
 .venv\Scripts\python demo\demo_all_scenarios.py    # every reference scenario, two weeks each
 .venv\Scripts\python demo\demo_my_schedule.py      # a sample personal schedule over three weeks
-.venv\Scripts\python -m pytest                     # the whole test suite
+.venv\Scripts\python -m pytest                     # the whole test suite (about 100 s)
+.venv\Scripts\python -m pytest -m "not slow"      # quick subset while developing (about 12 s)
 ```
 
 The demos print each solved week, the changes and their causes, and any join problems between weeks. See [demo/](../demo/).
