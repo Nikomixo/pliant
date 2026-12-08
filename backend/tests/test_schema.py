@@ -3,7 +3,21 @@ from datetime import date, time, timedelta
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.schema import EventCategory, Facts, FixedEvent, Recurrence, Rule, SessionGoal, Weekday
+from app.schema import (
+    EventCategory,
+    Facts,
+    FixedEvent,
+    GoalCategory,
+    Importance,
+    Recurrence,
+    Rule,
+    ScheduleResult,
+    SessionGoal,
+    SleepRhythmRule,
+    SleepRule,
+    UnmetGoal,
+    Weekday,
+)
 
 
 def make_event(**overrides) -> FixedEvent:
@@ -135,3 +149,62 @@ def test_facts_start_unknown_and_reject_negative_commute():
     assert Facts().commute_minutes is None
     with pytest.raises(ValidationError):
         Facts(commute_minutes=-5)
+
+
+# --- Sleep goals and importance (milestone 3) ---
+
+def test_sleep_rule_has_hard_minimum_and_soft_target():
+    rule = SleepRule(id="sleep", min_minutes=360, target_minutes=480)
+    assert rule.kind == "sleep"
+    assert rule.importance is None  # category default from config.py
+    assert rule.goal_category == GoalCategory.SLEEP_LENGTH
+
+
+def test_sleep_rule_rejects_minimum_above_target():
+    with pytest.raises(ValidationError, match="must not be more than"):
+        SleepRule(id="sleep", min_minutes=480, target_minutes=360)
+
+
+def test_sleep_rule_rejects_off_grid_lengths():
+    with pytest.raises(ValidationError, match="multiple of 15"):
+        SleepRule(id="sleep", min_minutes=370, target_minutes=480)
+
+
+def test_sleep_rhythm_rule_defaults():
+    rule = SleepRhythmRule(id="rhythm")
+    assert rule.goal_category == GoalCategory.SLEEP_RHYTHM
+    assert rule.importance is None
+
+
+def test_rhythm_rule_has_no_flip_option_yet():
+    # Flipping to night sleep on days off is deferred; it must not be storable.
+    with pytest.raises(ValidationError, match="extra"):
+        SleepRhythmRule(id="rhythm", days_off="flip")
+
+
+def test_importance_accepts_the_four_levels():
+    for level in ("must", "high", "normal", "low"):
+        assert make_goal(importance=level).importance == Importance(level)
+
+
+def test_importance_rejects_unknown_level():
+    with pytest.raises(ValidationError):
+        make_goal(importance="critical")
+
+
+def test_rule_union_accepts_sleep_kinds():
+    adapter = TypeAdapter(Rule)
+    sleep = adapter.validate_python(
+        {"kind": "sleep", "id": "s", "min_minutes": 360, "target_minutes": 480, "importance": "high"}
+    )
+    rhythm = adapter.validate_python({"kind": "sleep_rhythm", "id": "r"})
+    assert isinstance(sleep, SleepRule)
+    assert isinstance(rhythm, SleepRhythmRule)
+
+
+def test_unmet_goal_ids_come_from_the_detailed_list():
+    result = ScheduleResult(
+        status="infeasible",
+        unmet=(UnmetGoal(rule_id="exercise", reason="does not fit"),),
+    )
+    assert result.unmet_goals == ("exercise",)

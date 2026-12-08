@@ -71,7 +71,7 @@ Soft goals are solved in ranked passes. Each pass optimizes one goal, then locks
 
 ## Files
 
-- `schema.py`: `Importance`, `SleepRule`, `SleepRhythmRule`, `importance` on `SessionGoal`, `UnmetGoal` (goal + reason) replacing the plain id list.
+- `schema.py`: `Importance`, `GoalCategory`, `SleepRule`, `SleepRhythmRule`, `importance` on `SessionGoal`, and `UnmetGoal` (goal + reason). Results store `unmet` (goals with reasons); `unmet_goals` stays as a read-only list of their ids, so the milestone 2 tests are unchanged.
 - `config.py`: default category order and default importances.
 - `solver.py`: sleep placement, week-loop copy, rhythm penalty, ranked passes. The objective code may move to its own module if `solver.py` gets too long.
 - `recurrence.py`: no changes expected.

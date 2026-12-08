@@ -35,6 +35,7 @@ from app.schema import (
     ScheduledEvent,
     ScheduleResult,
     SessionGoal,
+    UnmetGoal,
 )
 
 WEEK_MINUTES = DAYS_PER_WEEK * MINUTES_PER_DAY
@@ -99,7 +100,16 @@ def solve_week(rules: Sequence[Rule], week_start: date, facts: Facts) -> Schedul
         # names all of them; scenario 7 will narrow it down.
         return ScheduleResult(
             status="infeasible",
-            unmet_goals=tuple(g.id for g in goals),
+            unmet=tuple(
+                UnmetGoal(
+                    rule_id=g.id,
+                    reason=(
+                        f"{g.min_sessions_per_week} sessions of {g.session_minutes} "
+                        "minutes do not fit around the fixed events this week"
+                    ),
+                )
+                for g in goals
+            ),
             missing_facts=missing,
         )
     if status not in STATUS_NAMES:

@@ -7,7 +7,7 @@ are immutable.
 
 from datetime import date, datetime, time, timedelta
 from enum import IntEnum, StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -107,6 +107,33 @@ class FixedEvent(StrictModel):
         return end - start
 
 
+class Importance(StrEnum):
+    """How much a goal matters. `must` makes it a hard rule; the rest are soft.
+
+    Listed from most to least important; the solver ranks goals in this order
+    (see priority.py).
+    """
+
+    MUST = "must"
+    HIGH = "high"
+    NORMAL = "normal"
+    LOW = "low"
+
+
+class GoalCategory(StrEnum):
+    """Kinds of soft goal. Each has a default importance and a place in the
+    tie-break order, both in config.py."""
+
+    SLEEP_LENGTH = "sleep_length"
+    SLEEP_RHYTHM = "sleep_rhythm"
+    EXERCISE_SPACING = "exercise_spacing"
+
+
+def _check_on_grid(minutes: int, field: str) -> None:
+    if minutes % SLOT_MINUTES != 0:
+        raise ValueError(f"{field} must be a multiple of {SLOT_MINUTES}")
+
+
 class SessionGoal(StrictModel):
     """A number of sessions per week that the solver places, such as exercise.
 
@@ -116,6 +143,8 @@ class SessionGoal(StrictModel):
 
     For now the solver schedules exactly min_sessions_per_week sessions of
     exactly session_minutes; nothing rewards more or longer sessions yet.
+    The count is hard at every importance until scenario 7; importance only
+    ranks the even-spacing objective.
     """
 
     kind: Literal["session_goal"] = "session_goal"
@@ -124,17 +153,68 @@ class SessionGoal(StrictModel):
     category: EventCategory = EventCategory.EXERCISE
     min_sessions_per_week: int = Field(ge=1, le=14)
     session_minutes: int = Field(ge=SLOT_MINUTES, le=12 * 60)
+    importance: Importance | None = None  # None: use the category default
+
+    goal_category: ClassVar[GoalCategory] = GoalCategory.EXERCISE_SPACING
 
     @model_validator(mode="after")
     def _check_grid(self) -> "SessionGoal":
-        if self.session_minutes % SLOT_MINUTES != 0:
-            raise ValueError(f"session_minutes must be a multiple of {SLOT_MINUTES}")
+        _check_on_grid(self.session_minutes, "session_minutes")
         return self
 
 
+class SleepRule(StrictModel):
+    """One main sleep a day, with a hard minimum and a soft target length.
+
+    Example: at least 6 hours, ideally 8:
+        SleepRule(id="sleep", min_minutes=360, target_minutes=480)
+
+    Importance applies only to the target. The minimum is always hard.
+    """
+
+    kind: Literal["sleep"] = "sleep"
+    id: str = Field(min_length=1)
+    title: str = Field(default="Sleep", min_length=1)
+    min_minutes: int = Field(ge=60, le=12 * 60)
+    target_minutes: int = Field(ge=60, le=12 * 60)
+    importance: Importance | None = None  # None: use the category default
+
+    goal_category: ClassVar[GoalCategory] = GoalCategory.SLEEP_LENGTH
+
+    @model_validator(mode="after")
+    def _check_lengths(self) -> "SleepRule":
+        _check_on_grid(self.min_minutes, "min_minutes")
+        _check_on_grid(self.target_minutes, "target_minutes")
+        if self.min_minutes > self.target_minutes:
+            raise ValueError("min_minutes must not be more than target_minutes")
+        return self
+
+
+class SleepRhythmRule(StrictModel):
+    """Keep sleep starting at the same time of day, days off included,
+    unless something forces a change. Needs a SleepRule to act on.
+
+    A user may want to flip to night sleep on days off instead; that option
+    is not built yet (see docs/milestone-3-plan.md).
+    """
+
+    kind: Literal["sleep_rhythm"] = "sleep_rhythm"
+    id: str = Field(min_length=1)
+    title: str = Field(default="Steady sleep rhythm", min_length=1)
+    importance: Importance | None = None  # None: use the category default
+
+    goal_category: ClassVar[GoalCategory] = GoalCategory.SLEEP_RHYTHM
+
+
+# Soft goals: rules the solver optimizes rather than just places.
+SoftGoal = SessionGoal | SleepRule | SleepRhythmRule
+
 # Any stored rule. The `kind` field tells pydantic which model to validate
 # against, so an LLM proposal is checked against exactly one rule type.
-Rule = Annotated[FixedEvent | SessionGoal, Field(discriminator="kind")]
+Rule = Annotated[
+    FixedEvent | SessionGoal | SleepRule | SleepRhythmRule,
+    Field(discriminator="kind"),
+]
 
 
 class Facts(StrictModel):
@@ -161,12 +241,25 @@ class Conflict(StrictModel):
     overlap_end: datetime
 
 
+class UnmetGoal(StrictModel):
+    """A goal the schedule does not meet, and why. Goals are never dropped
+    silently."""
+
+    rule_id: str
+    reason: str
+
+
 class ScheduleResult(StrictModel):
     status: Literal["optimal", "feasible", "infeasible"]
     events: tuple[ScheduledEvent, ...] = ()
     # Fixed rules that clash with each other.
     conflicts: tuple[Conflict, ...] = ()
-    # Session goals that do not fit around the fixed events.
-    unmet_goals: tuple[str, ...] = ()
+    # Goals that cannot be met around the fixed events, with reasons.
+    unmet: tuple[UnmetGoal, ...] = ()
     # Facts the schedule needed but did not have; a default was assumed.
     missing_facts: tuple[str, ...] = ()
+
+    @property
+    def unmet_goals(self) -> tuple[str, ...]:
+        """Just the ids of the unmet goals."""
+        return tuple(u.rule_id for u in self.unmet)
