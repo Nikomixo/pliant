@@ -11,6 +11,8 @@ from app.schema import (
     GoalCategory,
     Importance,
     Override,
+    Pausability,
+    Pause,
     Recurrence,
     Rule,
     ScheduleResult,
@@ -255,3 +257,55 @@ def test_rule_union_accepts_overrides():
         "start_time": "21:00",
     })
     assert isinstance(rule, Override)
+
+
+def make_pause(**overrides) -> Pause:
+    fields = dict(
+        id="trip", rule_ids={"shift"}, first_day=date(2026, 12, 14), last_day=date(2026, 12, 20),
+    )
+    fields.update(overrides)
+    return Pause(**fields)
+
+
+def test_pause_is_not_acknowledged_by_default():
+    assert make_pause().acknowledged is False
+
+
+def test_pause_must_list_at_least_one_rule():
+    with pytest.raises(ValidationError):
+        make_pause(rule_ids=set())
+
+
+def test_pause_cannot_end_before_it_starts():
+    with pytest.raises(ValidationError):
+        make_pause(last_day=date(2026, 12, 13))
+
+
+def test_one_day_pause_covers_only_that_day():
+    pause = make_pause(first_day=date(2026, 12, 16), last_day=date(2026, 12, 16))
+    assert pause.covers(date(2026, 12, 16))
+    assert not pause.covers(date(2026, 12, 15))
+    assert not pause.covers(date(2026, 12, 17))
+
+
+def test_rule_union_accepts_pauses():
+    rule = TypeAdapter(Rule).validate_python({
+        "kind": "pause", "id": "trip", "rule_ids": ["shift"],
+        "first_day": "2026-12-14", "last_day": "2026-12-20",
+    })
+    assert isinstance(rule, Pause)
+
+
+def test_pausability_is_optional_on_fixed_events_and_session_goals():
+    assert make_event().pausable is None
+    assert make_event(pausable=Pausability.PROTECTED).pausable == Pausability.PROTECTED
+    goal = SessionGoal(id="x", title="X", min_sessions_per_week=1, session_minutes=60,
+                       pausable=Pausability.NEVER)
+    assert goal.pausable == Pausability.NEVER
+
+
+def test_sleep_rules_have_no_pausability_field():
+    with pytest.raises(ValidationError):
+        SleepRule(id="sleep", min_minutes=360, target_minutes=480, pausable=Pausability.PAUSABLE)
+    with pytest.raises(ValidationError):
+        SleepRhythmRule(id="rhythm", pausable=Pausability.PAUSABLE)

@@ -40,6 +40,24 @@ class EventCategory(StrEnum):
     EXERCISE = "exercise"
     COMMUTE = "commute"
     SLEEP = "sleep"
+    # Essential events such as taking medication: protected from pauses.
+    MEDICATION = "medication"
+
+
+class Pausability(StrEnum):
+    """Whether a rule may be paused for a date range (see Pause).
+
+    - pausable: yes
+    - protected: only when the user explicitly confirmed it (Pause.acknowledged)
+    - never: no, whatever the pause says (sleep and rhythm)
+
+    Each category has a default in config.py; fixed events and session goals
+    can override it per rule (see pauses.effective_pausability).
+    """
+
+    PAUSABLE = "pausable"
+    PROTECTED = "protected"
+    NEVER = "never"
 
 
 class Recurrence(StrictModel):
@@ -90,6 +108,7 @@ class FixedEvent(StrictModel):
     start_time: time
     end_time: time
     recurrence: Recurrence
+    pausable: Pausability | None = None  # None: use the category default
 
     @model_validator(mode="after")
     def _check_times(self) -> "FixedEvent":
@@ -144,6 +163,38 @@ class Override(StrictModel):
         return self
 
 
+class Pause(StrictModel):
+    """The listed rules do not apply from first_day to last_day (inclusive).
+
+    Example: out of town next week, with work and exercise paused:
+        Pause(id="trip", rule_ids={"shift-weekly", "exercise"},
+              first_day=date(2026, 12, 14), last_day=date(2026, 12, 20))
+
+    The rules themselves are untouched, so they return after last_day. A
+    fixed event is paused on the days its occurrences start; a session goal
+    places no session on a paused day and needs fewer sessions that week.
+    Whether each rule may be paused is checked against the other rules
+    (pauses.check_pauses). `acknowledged` says the user confirmed pausing a
+    protected rule; only the chat layer sets it, after asking.
+    """
+
+    kind: Literal["pause"] = "pause"
+    id: str = Field(min_length=1)
+    rule_ids: frozenset[str] = Field(min_length=1)
+    first_day: date
+    last_day: date
+    acknowledged: bool = False
+
+    @model_validator(mode="after")
+    def _check_days(self) -> "Pause":
+        if self.last_day < self.first_day:
+            raise ValueError("last_day must not be before first_day")
+        return self
+
+    def covers(self, day: date) -> bool:
+        return self.first_day <= day <= self.last_day
+
+
 class Importance(StrEnum):
     """How much a goal matters. `must` makes it a hard rule; the rest are soft.
 
@@ -191,6 +242,7 @@ class SessionGoal(StrictModel):
     min_sessions_per_week: int = Field(ge=1, le=14)
     session_minutes: int = Field(ge=SLOT_MINUTES, le=12 * 60)
     importance: Importance | None = None  # None: use the category default
+    pausable: Pausability | None = None  # None: use the category default
 
     goal_category: ClassVar[GoalCategory] = GoalCategory.EXERCISE_SPACING
 
@@ -249,7 +301,7 @@ SoftGoal = SessionGoal | SleepRule | SleepRhythmRule
 # Any stored rule. The `kind` field tells pydantic which model to validate
 # against, so an LLM proposal is checked against exactly one rule type.
 Rule = Annotated[
-    FixedEvent | Override | SessionGoal | SleepRule | SleepRhythmRule,
+    FixedEvent | Override | Pause | SessionGoal | SleepRule | SleepRhythmRule,
     Field(discriminator="kind"),
 ]
 
@@ -323,6 +375,23 @@ class Change(StrictModel):
         return self
 
 
+class PausedRule(StrictModel):
+    """One rule a pause affects this week, so the pause is never silent.
+
+    `first_day`/`last_day` are the paused days within this week. `sessions`
+    is the session count this week for a session goal (None otherwise).
+    `warning` is set when the pause cancels a fixed event for good: every
+    date it can happen on is paused, so it will not come back afterward.
+    """
+
+    pause_id: str
+    rule_id: str
+    first_day: date
+    last_day: date
+    sessions: int | None = None
+    warning: str | None = None
+
+
 class ScheduleResult(StrictModel):
     status: Literal["optimal", "feasible", "infeasible"]
     # Monday of the week this schedule covers.
@@ -336,6 +405,8 @@ class ScheduleResult(StrictModel):
     missing_facts: tuple[str, ...] = ()
     # What changed since the previous schedule, and why (empty without one).
     changes: tuple[Change, ...] = ()
+    # Rules paused on some days of this week, and what that does.
+    paused: tuple[PausedRule, ...] = ()
 
     @property
     def unmet_goals(self) -> tuple[str, ...]:
