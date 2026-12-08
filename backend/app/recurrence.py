@@ -120,9 +120,47 @@ def expand_week(
     One day each side is enough: a fixed event lasts less than 24 hours and a
     commute is at most a few hours.
     """
+    window_start, window_end = _window(week_start)
+    candidates = _candidates(events, week_start, commute_minutes, overrides, pauses)
+    in_week = [o for o in candidates if o.end > window_start and o.start < window_end]
+    return sorted(in_week, key=lambda o: (o.start, o.rule_id))
+
+
+def expand_next_monday(
+    events: list[FixedEvent],
+    week_start: date,
+    commute_minutes: int = 0,
+    overrides: Sequence[Override] = (),
+    pauses: Sequence[Pause] = (),
+) -> list[Occurrence]:
+    """The fixed occurrences of the Monday after the week (with their
+    commutes): next week's events, kept as context so this week's
+    late-Sunday sleep cannot run into them. They are not this week's events.
+
+    One day is enough: the latest a movable event of this week can end is a
+    12-hour sleep that starts Sunday 23:45 (sessions end inside the week).
+    """
+    _, window_end = _window(week_start)
+    candidates = _candidates(events, week_start, commute_minutes, overrides, pauses)
+    return sorted((o for o in candidates if o.start >= window_end), key=lambda o: (o.start, o.rule_id))
+
+
+def _window(week_start: date) -> tuple[datetime, datetime]:
     if week_start.weekday() != Weekday.MON:
         raise ValueError(f"week_start must be a Monday, got {week_start:%A %Y-%m-%d}")
+    window_start = datetime.combine(week_start, time.min)
+    return window_start, window_start + timedelta(days=DAYS_PER_WEEK)
 
+
+def _candidates(
+    events: list[FixedEvent],
+    week_start: date,
+    commute_minutes: int,
+    overrides: Sequence[Override],
+    pauses: Sequence[Pause],
+) -> list[Occurrence]:
+    """Every occurrence starting from the Sunday before to the Monday after
+    the week, with commutes, overrides and pauses applied."""
     by_occurrence = {(o.rule_id, o.date): o for o in overrides}
     candidates = []
     normal_times = {}  # overridden occurrence -> its normal occurrence
@@ -140,11 +178,7 @@ def expand_week(
         work = [o for o in candidates if o.category == EventCategory.WORK]
         for occ in work:
             candidates.extend(commute_blocks(occ, commute_minutes, normal_times.get(occ)))
-
-    window_start = datetime.combine(week_start, time.min)
-    window_end = window_start + timedelta(days=DAYS_PER_WEEK)
-    in_week = [o for o in candidates if o.end > window_start and o.start < window_end]
-    return sorted(in_week, key=lambda o: (o.start, o.rule_id))
+    return candidates
 
 
 def _paused(pauses: Sequence[Pause], rule_id: str, day: date) -> bool:

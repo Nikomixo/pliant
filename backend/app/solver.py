@@ -32,7 +32,7 @@ time (scenario 7). Only a `must` goal makes the week infeasible.
 import math
 import time as clock
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import combinations
 
@@ -61,6 +61,7 @@ from app.shortfall import count_reason, largest_first, sleep_reason, time_taken
 from app.recurrence import (
     DAYS_PER_WEEK,
     Occurrence,
+    expand_next_monday,
     expand_week,
     from_minutes,
     occurs_on,
@@ -130,7 +131,11 @@ def solve_week(
     goals, unmet = usable_goals([r for r in rules if not isinstance(r, FixedEvent | Override | Pause)])
     missing = find_missing_facts(fixed, facts)
 
-    occurrences = expand_week(fixed, week_start, facts.commute_minutes or 0, overrides, pauses)
+    commute = facts.commute_minutes or 0
+    occurrences = expand_week(fixed, week_start, commute, overrides, pauses)
+    # Next Monday's fixed events stay in the model as context, so this
+    # week's late-Sunday sleep cannot run into them (they are not output).
+    context = expand_next_monday(fixed, week_start, commute, overrides, pauses)
     if frozen_before is not None:
         check_not_started(occurrences, rules, frozen_before, previous)
         check_pauses_not_started(fixed, pauses, week_start, frozen_before, previous)
@@ -144,7 +149,8 @@ def solve_week(
     # Fixed events cannot move, so an overlap can only be fixed by changing a
     # rule. Report which rules clash instead of handing CP-SAT a model that
     # is just "infeasible" with no explanation.
-    conflicts = find_conflicts(occurrences)
+    conflicts = find_conflicts(occurrences, context)
+    occurrences += merge_blocks(context)
     if conflicts:
         return ScheduleResult(
             status="infeasible", week_start=week_start, conflicts=tuple(conflicts),
@@ -375,14 +381,19 @@ def find_missing_facts(fixed: list[FixedEvent], facts: Facts) -> tuple[str, ...]
     return ()
 
 
-def find_conflicts(occurrences: list[Occurrence]) -> list[Conflict]:
-    """Every pair of occurrences that overlap in time.
+def find_conflicts(
+    occurrences: list[Occurrence], context: Sequence[Occurrence] = ()
+) -> list[Conflict]:
+    """Every pair of occurrences that overlap in time, including this week's
+    occurrences against next week's `context`. Two context occurrences that
+    clash are next week's problem, so they are not reported here.
 
     Touching is allowed: a shift ending at 07:30 and one starting at 07:30 do
     not conflict.
     """
+    pairs = [*combinations(occurrences, 2), *((a, b) for a in occurrences for b in context)]
     conflicts = []
-    for a, b in combinations(occurrences, 2):
+    for a, b in pairs:
         overlap_start = max(a.start, b.start)
         overlap_end = min(a.end, b.end)
         if overlap_start < overlap_end:
@@ -394,6 +405,20 @@ def find_conflicts(occurrences: list[Occurrence]) -> list[Conflict]:
                 overlap_end=overlap_end,
             ))
     return conflicts
+
+
+def merge_blocks(context: list[Occurrence]) -> list[Occurrence]:
+    """Next Monday's occurrences as non-overlapping blocks. They only keep
+    this week's events out, and two of them may clash with each other
+    (next week reports that), which one no-overlap constraint would refuse.
+    A merged block keeps the first occurrence's rule id."""
+    blocks: list[Occurrence] = []
+    for occ in sorted(context, key=lambda o: o.start):
+        if blocks and occ.start < blocks[-1].end:
+            blocks[-1] = replace(blocks[-1], end=max(blocks[-1].end, occ.end))
+        else:
+            blocks.append(occ)
+    return blocks
 
 
 # Longest a single "does it fit?" check may take, in seconds (wall clock and
@@ -830,14 +855,18 @@ def alone_reason(goal: SoftGoal) -> str:
 # --- Reading the schedule ---------------------------------------------------
 
 def read_events(snapshot: Snapshot, week_start: date) -> list[ScheduledEvent]:
-    """Calendar events for everything that overlaps the week, sorted."""
+    """Calendar events for everything that overlaps the week, sorted.
+    Next Monday's fixed events are context only and left out."""
     week_begin = datetime.combine(week_start, datetime.min.time())
+    week_end = week_begin + timedelta(days=DAYS_PER_WEEK)
     events = []
     for p, start_min, duration in snapshot:
         start = from_minutes(start_min, week_start)
         end = start + timedelta(minutes=duration)
         if end <= week_begin:
             continue  # e.g. the wrapped copy of a sleep that ended by Sunday midnight
+        if start >= week_end:
+            continue  # next week's event, kept only as context
         events.append(ScheduledEvent(
             rule_id=p.rule_id, title=p.title, category=p.category, start=start, end=end,
             override_id=p.override_id,
