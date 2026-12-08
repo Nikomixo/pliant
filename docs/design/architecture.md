@@ -24,7 +24,7 @@ The point of the layers is CLAUDE.md's core rule: **the LLM never builds the sch
 | **llm** (future) | Turns what the user says into proposed changes, asks clarifying questions, explains results. Proposes changes through the API; never edits rules or schedules itself. | core, and `api_models` only from api | `anthropic` |
 
 Notes on the rules:
-- **The api layer does not import the solver.** It goes through the store, which decides when to solve. (One existing exception, below.)
+- **The api layer does not import the solver.** It goes through the store, which decides when to solve.
 - **The llm layer may import `api_models` but no other api module**, so it sees the same request and response shapes a client sees, but cannot call the planner or open the store. `api_models` itself imports only core, so importing it pulls in nothing else.
 - **Lower layers never import higher ones.** core imports nothing from `app` but core; the solver knows nothing of storage or HTTP.
 - **Third-party packages are tied to layers** the same way: only the solver uses OR-Tools, only the api uses FastAPI, and only the llm layer will use the Anthropic SDK.
@@ -36,7 +36,7 @@ All modules are in `backend/app/` today (flat; see "Proposed refactor" below).
 
 | Module | Layer | What it does |
 |---|---|---|
-| `schema.py` | core | Pydantic models for every rule kind (`FixedEvent`, `Override`, `Pause`, `SessionGoal`, `SleepRule`, `SleepRhythmRule`, `Buffer`), the `Rule` union, `Facts`, and the result models (`ScheduledEvent`, `Conflict`, `UnmetGoal`, `Change`, `ScheduleResult`). Everything the LLM proposes is validated against these. |
+| `schema.py` | core | Pydantic models for every rule kind (`FixedEvent`, `Override`, `Pause`, `SessionGoal`, `SleepRule`, `SleepRhythmRule`, `Buffer`), the `Rule` union, `Facts`, and the result models (`ScheduledEvent`, `Conflict`, `UnmetGoal`, `Change`, `ScheduleResult`, and `JoinProblem` for weeks that do not join). Everything the LLM proposes is validated against these. |
 | `config.py` | core | Fixed solver settings: goal category order, default importance, move costs, pausability defaults, time limit, `MAX_PLANNED_WEEKS`. Never chosen by the LLM. |
 | `recurrence.py` | core | The time model: minutes from the week start, expanding recurring rules (anchors, intervals, overnight events) into a week's occurrences, commute blocks, applying overrides and pauses to occurrences. |
 | `goals.py` | solver | CP-SAT variables and penalties for sleep (length, gap, rhythm) and exercise sessions (count, spacing), including the link to last week. |
@@ -56,9 +56,7 @@ All modules are in `backend/app/` today (flat; see "Proposed refactor" below).
 
 Imports that break the rules today. They are listed in the test as known exceptions, so they are allowed, and **the list can only shrink**: the test holds a fixed ceiling (the exceptions that existed when the rules were introduced), fails if the list contains anything outside it, and fails if a listed exception has been fixed but is still listed. When one is fixed, it is removed from both the list and the ceiling. Nothing is ever added to the ceiling.
 
-| Import | Why it breaks the rule | Planned fix |
-|---|---|---|
-| `main.py` (api) imports `JoinProblem` from `boundary.py` (solver) | The api layer should reach solver results only through the store. Here it only uses the type to convert join problems to JSON. | Before the refactor: `planner.py` re-exports `JoinProblem` (it already imports it), and `main.py` imports it from there. One line, no change in behavior. |
+**None.** The one exception there was, `main.py` (api) importing `JoinProblem` from `boundary.py` (solver), was fixed by moving `JoinProblem`, a plain result type, into `schema.py` (core). The list and the ceiling are both empty, so no exception can be added.
 
 No code was changed when this document was written.
 
@@ -89,7 +87,7 @@ backend/app/
 ```
 
 Steps:
-1. **Fix the known exception first**, in its own commit: `main.py` imports `JoinProblem` from `planner.py`. The architecture test's exception list becomes empty.
+1. **Fix the known exception first**, in its own commit. Done: `JoinProblem` moved into `schema.py` (core), so `main.py` no longer imports from the solver, and the exception list and ceiling are empty.
 2. **Record a baseline:** the pytest count (357 today) and the output of both demo scripts, saved to files outside the repo.
 3. **Move one layer per commit**, core first, then solver, store, api. Each commit:
    - `git mv` the files, so `git log --follow` keeps their history

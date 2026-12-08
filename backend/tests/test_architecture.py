@@ -56,18 +56,14 @@ PACKAGE_LAYER = {
 # Imports that break the rules today, as (importer, imported). Allowed until
 # fixed, and must be removed from here once fixed. See "Current exceptions"
 # in docs/design/architecture.md.
-KNOWN_EXCEPTIONS = {
-    ("main", "boundary"),
-}
+KNOWN_EXCEPTIONS: set[tuple[str, str]] = set()
 
 # The exception list may only shrink. This ceiling holds every exception
 # that existed when the layer rules were introduced; KNOWN_EXCEPTIONS must
 # stay inside it, so a new exception cannot be added by listing it above.
 # When an exception is fixed, remove it here too (the ceiling only goes
 # down). Never add to this set.
-EXCEPTION_CEILING = frozenset({
-    ("main", "boundary"),
-})
+EXCEPTION_CEILING: frozenset[tuple[str, str]] = frozenset()
 
 
 def module_names() -> list[str]:

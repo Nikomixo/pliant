@@ -10,15 +10,14 @@ keeps.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from itertools import combinations
-from typing import Literal
 
 from app.goals import MAX_SLEEP_GAP_SLOTS, MIN_SLEEP_GAP_SLOTS, WEEK_MINUTES, LastWeek
 from app.recurrence import DAYS_PER_WEEK, Occurrence, to_minutes
 from app.schema import (
     SLOT_MINUTES,
+    JoinProblem,
     Rule,
     ScheduledEvent,
     ScheduleResult,
@@ -79,25 +78,6 @@ def last_week_ends(
 
 
 # --- Checking two weeks ---------------------------------------------------------
-
-@dataclass(frozen=True)
-class JoinProblem:
-    """One way two consecutive weeks do not fit together.
-
-    - overlap: two events overlap
-    - carry_over: an event running across Sunday midnight is not the same
-      in both weeks
-    - sleep_gap: two consecutive sleeps start less than 12 or more than 36
-      hours apart (the solver's own limits)
-    - exercise_gap: the gap from the first week's last session to the
-      second week's first is under half or over twice the ideal gap
-    """
-
-    kind: Literal["overlap", "carry_over", "sleep_gap", "exercise_gap"]
-    rule_ids: tuple[str, ...]
-    at: datetime
-    detail: str
-
 
 def check_consecutive_weeks(
     first: ScheduleResult, second: ScheduleResult, rules: Sequence[Rule]

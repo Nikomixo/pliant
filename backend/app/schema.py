@@ -5,6 +5,7 @@ stored, so the models are strict: unknown fields are rejected and instances
 are immutable.
 """
 
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import IntEnum, StrEnum
 from typing import Annotated, ClassVar, Literal
@@ -472,3 +473,22 @@ class ScheduleResult(StrictModel):
     def unmet_goals(self) -> tuple[str, ...]:
         """Just the ids of the unmet goals."""
         return tuple(u.rule_id for u in self.unmet)
+
+
+@dataclass(frozen=True)
+class JoinProblem:
+    """One way two consecutive weeks do not fit together.
+
+    - overlap: two events overlap
+    - carry_over: an event running across Sunday midnight is not the same
+      in both weeks
+    - sleep_gap: two consecutive sleeps start less than 12 or more than 36
+      hours apart (the solver's own limits)
+    - exercise_gap: the gap from the first week's last session to the
+      second week's first is under half or over twice the ideal gap
+    """
+
+    kind: Literal["overlap", "carry_over", "sleep_gap", "exercise_gap"]
+    rule_ids: tuple[str, ...]
+    at: datetime
+    detail: str

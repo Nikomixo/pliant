@@ -45,7 +45,6 @@ from app.api_models import (
     StoredWeekOut,
     VersionOut,
 )
-from app.boundary import JoinProblem
 from app.planner import (
     ChangeOutcome,
     InvalidChange,
@@ -57,7 +56,7 @@ from app.planner import (
     plan_week,
     prepare_change,
 )
-from app.schema import Facts, Rule
+from app.schema import Facts, JoinProblem, Rule
 from app.storage import SCHEMA_VERSION, Store, database_path
 
 # Settings come from the environment; .env (repo root) fills in what is unset.

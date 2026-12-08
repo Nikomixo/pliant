@@ -24,11 +24,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from app.boundary import JoinProblem, check_consecutive_weeks
+from app.boundary import check_consecutive_weeks
 from app.config import MAX_PLANNED_WEEKS
 from app.pauses import check_pauses
 from app.recurrence import DAYS_PER_WEEK
-from app.schema import Conflict, Facts, Rule, ScheduleResult, UnmetGoal
+from app.schema import Conflict, Facts, JoinProblem, Rule, ScheduleResult, UnmetGoal
 from app.solver import check_buffers, check_overrides, solve_week
 from app.storage import RULE, Store
 
