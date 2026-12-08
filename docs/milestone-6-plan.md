@@ -131,9 +131,9 @@ No new dependencies. No new exchange rates.
 - A pause that starts or ends partway through a day.
 - Naming the deleted pause when a cancelled trip brings rules back. Those events read "new event from rule ...", because the old pause is not visible in the previous schedule. Storage can fix this.
 
-## Later: milestone 8 outline, a general `Modify` rule
+## Later: milestone 9 outline, a general `Modify` rule
 
-A pause is one kind of temporary change. Milestone 8 generalizes it (milestone 7 is scenario 7, the impossible request):
+A pause is one kind of temporary change. Milestone 9 generalizes it (milestone 7 is scenario 7, the impossible request; milestone 8 joins consecutive weeks):
 
 ```python
 Modify(id="recovery", rule_id="sleep", first_day=..., last_day=...,
