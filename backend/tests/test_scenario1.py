@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, time
 
-from app.schema import EventCategory, FixedEvent, Recurrence, Weekday
+from app.schema import EventCategory, Facts, FixedEvent, Recurrence, Weekday
 from app.solver import solve_week
 from conftest import ANCHOR_WEEK
 
@@ -12,7 +12,7 @@ def spans(result):
 
 
 def test_anchor_week_schedules_four_overnight_shifts(scenario1_rules):
-    result = solve_week(scenario1_rules, ANCHOR_WEEK)
+    result = solve_week(scenario1_rules, ANCHOR_WEEK, Facts())
     assert result.status == "optimal"
     assert result.conflicts == ()
     assert spans(result) == [
@@ -25,7 +25,7 @@ def test_anchor_week_schedules_four_overnight_shifts(scenario1_rules):
 
 
 def test_off_week_schedules_three_shifts(scenario1_rules):
-    result = solve_week(scenario1_rules, date(2026, 12, 14))
+    result = solve_week(scenario1_rules, date(2026, 12, 14), Facts())
     assert result.status == "optimal"
     assert spans(result) == [
         (datetime(2026, 12, 16, 19, 0), datetime(2026, 12, 17, 7, 30)),
@@ -36,7 +36,7 @@ def test_off_week_schedules_three_shifts(scenario1_rules):
 
 def test_friday_and_saturday_shifts_do_not_conflict(scenario1_rules):
     # Friday's shift ends Saturday 07:30; Saturday's starts 19:00 that day.
-    result = solve_week(scenario1_rules, ANCHOR_WEEK)
+    result = solve_week(scenario1_rules, ANCHOR_WEEK, Facts())
     friday, saturday = result.events[2], result.events[3]
     assert friday.end < saturday.start
 
@@ -50,7 +50,7 @@ def test_overlapping_hard_rules_are_reported_not_broken(scenario1_rules):
         end_time=time(20, 0),
         recurrence=Recurrence(weekdays={Weekday.THU}),
     )
-    result = solve_week([*scenario1_rules, clashing], ANCHOR_WEEK)
+    result = solve_week([*scenario1_rules, clashing], ANCHOR_WEEK, Facts())
     assert result.status == "infeasible"
     assert result.events == ()
     assert len(result.conflicts) == 1
@@ -69,6 +69,6 @@ def test_back_to_back_events_are_allowed(scenario1_rules):
         end_time=time(8, 0),
         recurrence=Recurrence(weekdays={Weekday.THU}),
     )
-    result = solve_week([*scenario1_rules, handover], ANCHOR_WEEK)
+    result = solve_week([*scenario1_rules, handover], ANCHOR_WEEK, Facts())
     assert result.status == "optimal"
     assert len(result.events) == 5
