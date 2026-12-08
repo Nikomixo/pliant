@@ -12,7 +12,16 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.config import MAX_PLANNED_WEEKS
-from app.planner import apply_change, plan_week
+from app.planner import (
+    InvalidChange,
+    NotPlannable,
+    StaleRevision,
+    apply_change,
+    canonical,
+    commit_change,
+    plan_week,
+    prepare_change,
+)
 from app.schema import (
     EventCategory,
     Facts,
@@ -239,3 +248,66 @@ def test_weeks_with_a_gap_are_replanned_on_their_own(store):
     outcome = apply_change(store, TODAY, "doctor on Tuesday", add=[DOCTOR])
     assert outcome.committed and outcome.join_problems == ()
     assert [r.week_start for r in outcome.results] == [FIRST, later]
+
+
+# --- Preview (prepare) and commit ------------------------------------------------
+
+def test_prepare_saves_nothing_and_commit_saves_what_was_prepared(planned):
+    before = planned.dump()
+    prepared = prepare_change(planned, TODAY, add=[DOCTOR])
+    assert prepared.accepted and prepared.fingerprint
+    assert planned.dump() == before
+    outcome = commit_change(planned, prepared, TODAY, "doctor on Tuesday")
+    assert outcome.committed and outcome.results == prepared.results
+    assert current(planned, FIRST) == prepared.results[0]
+
+
+def test_the_same_change_prepared_twice_has_the_same_fingerprint(planned):
+    first = prepare_change(planned, TODAY, add=[DOCTOR])
+    again = prepare_change(planned, TODAY + timedelta(minutes=5), add=[DOCTOR])  # now is left out
+    other = prepare_change(planned, TODAY, add=[DOCTOR.model_copy(update={"start_time": time(14), "end_time": time(15)})])
+    assert first.fingerprint == again.fingerprint != other.fingerprint
+
+
+def test_the_fingerprint_ignores_list_order():
+    assert canonical({"a": [3, 1, 2], "b": [{"x": [2, 1]}]}) == canonical({"a": [1, 2, 3], "b": [{"x": [1, 2]}]})
+
+
+def test_a_refused_change_has_no_fingerprint_and_cannot_be_committed(planned):
+    clash = one_off("dentist", date(2026, 12, 16), time(20), time(21))
+    prepared = prepare_change(planned, TODAY, add=[clash])
+    assert not prepared.accepted and prepared.fingerprint is None
+    assert prepared.refusal.kind == "hard_clash"
+    with pytest.raises(ValueError, match="refused"):
+        commit_change(planned, prepared, TODAY, "dentist")
+
+
+def test_a_change_prepared_before_another_was_saved_is_stale(planned):
+    doctor = prepare_change(planned, TODAY, add=[DOCTOR])
+    five = SessionGoal(id="exercise", title="Exercise", min_sessions_per_week=5, session_minutes=60)
+    more = prepare_change(planned, TODAY, add=[five])
+    saved = commit_change(planned, doctor, TODAY, "doctor")
+    before = planned.dump()
+    with pytest.raises(StaleRevision) as stale:
+        commit_change(planned, more, TODAY, "five sessions")
+    assert stale.value.current_revision == saved.revision
+    assert planned.dump() == before
+
+
+def test_planning_a_week_from_an_old_revision_is_stale(store):
+    apply_change(store, TODAY, "base rules", add=base_rules(), facts=COMMUTE)
+    with pytest.raises(StaleRevision):
+        plan_week(store, FIRST, TODAY, base_revision=99)
+
+
+def test_a_week_the_solver_refuses_is_a_different_kind_of_refusal(planned):
+    late = Override(id="late-start", rule_id="shift-weekly", date=date(2026, 12, 16), start_time=time(21))
+    prepared = prepare_change(planned, datetime(2026, 12, 16, 20), add=[late])
+    assert prepared.refusal.kind == "week_refused"
+
+
+def test_errors_say_which_kind_they_are(planned):
+    with pytest.raises(InvalidChange):
+        apply_change(planned, TODAY, "bad", remove=["no-such-rule"])
+    with pytest.raises(NotPlannable):
+        plan_week(planned, FIRST, TODAY)
