@@ -4,7 +4,7 @@ on a bare model."""
 import pytest
 from ortools.sat.python import cp_model
 
-from app.goals import (
+from app.solver.goals import (
     DAY_SLOTS,
     WEEK_SLOTS,
     LastWeek,

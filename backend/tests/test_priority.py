@@ -1,7 +1,7 @@
 """Ranking of soft goals: importance first, then category order from config."""
 
 from app.core.config import CATEGORY_ORDER
-from app.priority import effective_importance, is_must, rank_goals
+from app.solver.priority import effective_importance, is_must, rank_goals
 from app.core.schema import (
     Buffer,
     EventMatch,

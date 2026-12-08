@@ -18,14 +18,6 @@ LAYER_FOLDERS = {"core", "solver", "store", "api", "llm"}
 
 # Modules still directly in app/, not yet moved into their layer's folder.
 LAYER_OF = {
-    "goals": "solver",
-    "buffers": "solver",
-    "priority": "solver",
-    "pauses": "solver",
-    "shortfall": "solver",
-    "changes": "solver",
-    "boundary": "solver",
-    "solver": "solver",
     "storage": "store",
     "planner": "store",
     "api_models": "api",
@@ -184,12 +176,12 @@ def write(folder: Path, name: str, source: str) -> None:
 
 
 @pytest.mark.parametrize("module, source, expected", [
-    ("llm_chat", "from app.solver import solve_week\n", "llm_chat (llm) imports solver (solver)"),
+    ("llm_chat", "from app.solver.solver import solve_week\n", "llm_chat (llm) imports solver.solver (solver)"),
     ("llm.prompts", "from app import planner\n", "llm.prompts (llm) imports planner (store)"),
     ("llm_chat", "import ortools\n", "only the solver layer"),
     ("core.schema", "from app.storage import Store\n", "core.schema (core) imports storage (store)"),
-    ("main", "from app.goals import x\n", "main (api) imports goals (solver)"),
-    ("goals", "from fastapi import FastAPI\n", "only the api layer"),
+    ("main", "from app.solver.goals import x\n", "main (api) imports solver.goals (solver)"),
+    ("solver.goals", "from fastapi import FastAPI\n", "only the api layer"),
 ])
 def test_a_forbidden_import_is_caught(fake_app, module, source, expected):
     write(fake_app, module, source)
@@ -199,7 +191,7 @@ def test_a_forbidden_import_is_caught(fake_app, module, source, expected):
 
 @pytest.mark.parametrize("module, source", [
     ("llm_chat", "from app.api_models import ChangeRequest\nfrom app.core.schema import Rule\nimport anthropic\n"),
-    ("planner", "from app.solver import solve_week\nfrom app.storage import Store\n"),
+    ("planner", "from app.solver.solver import solve_week\nfrom app.storage import Store\n"),
     ("main", "from app.planner import plan_week\n"),
 ])
 def test_an_allowed_import_passes(fake_app, module, source):

@@ -23,7 +23,7 @@ from app.core.schema import (
     SessionGoal,
     Weekday,
 )
-from app.solver import WEEK_MINUTES, solve_week, spacing_score
+from app.solver.solver import WEEK_MINUTES, solve_week, spacing_score
 from conftest import ANCHOR_WEEK
 
 SOLVED = {"optimal", "feasible"}

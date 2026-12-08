@@ -47,8 +47,8 @@ from itertools import combinations
 
 from ortools.sat.python import cp_model
 
-from app.boundary import carried_in, check_last_week, last_week_ends
-from app.buffers import (
+from app.solver.boundary import carried_in, check_last_week, last_week_ends
+from app.solver.buffers import (
     add_buffer,
     buffer_report,
     covers_goal,
@@ -56,9 +56,9 @@ from app.buffers import (
     movable_spans,
     schedule_spans,
 )
-from app.changes import compare_schedules
+from app.solver.changes import compare_schedules
 from app.core.config import MOVE_COST, TIME_LIMIT_SECONDS
-from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
+from app.solver.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     DAY_SLOTS,
     WEEK_MINUTES,
     Blocked,
@@ -74,9 +74,9 @@ from app.goals import (  # noqa: F401  (WEEK_MINUTES, spacing_score: public API)
     count_moves,
     spacing_score,
 )
-from app.pauses import check_pauses, paused_days, paused_reports, scaled_count
-from app.priority import is_must, rank_goals
-from app.shortfall import count_reason, largest_first, sleep_reason, time_taken
+from app.solver.pauses import check_pauses, paused_days, paused_reports, scaled_count
+from app.solver.priority import is_must, rank_goals
+from app.solver.shortfall import count_reason, largest_first, sleep_reason, time_taken
 from app.core.recurrence import (
     DAYS_PER_WEEK,
     Occurrence,

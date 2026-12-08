@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from app.boundary import check_consecutive_weeks
+from app.solver.boundary import check_consecutive_weeks
 from app.core.schema import (
     EventCategory,
     Facts,
@@ -23,7 +23,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week
+from app.solver.solver import solve_week
 from conftest import THIS_SATURDAY, shift
 
 WEEK = date(2026, 12, 14)

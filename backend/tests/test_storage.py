@@ -23,7 +23,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week
+from app.solver.solver import solve_week
 from app.storage import Store, database_path
 from conftest import THIS_SATURDAY, shift
 

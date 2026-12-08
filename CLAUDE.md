@@ -88,8 +88,8 @@ pliant/
   backend/
     app/                  # one folder per layer (docs/design/architecture.md)
       core/               schema.py config.py recurrence.py
-      solver.py goals.py buffers.py priority.py
-      pauses.py shortfall.py changes.py boundary.py  # solver
+      solver/             solver.py goals.py buffers.py priority.py
+                          pauses.py shortfall.py changes.py boundary.py
       storage.py planner.py                          # store
       main.py api_models.py                          # api
     data/                 # the SQLite database (ignored by git)

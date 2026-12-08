@@ -5,8 +5,8 @@ from datetime import date
 
 from ortools.sat.python import cp_model
 
-from app.buffers import add_buffer, buffer_report, fixed_spans, movable_spans, schedule_spans
-from app.goals import WEEK_MINUTES, WEEK_SLOTS, add_session_goal
+from app.solver.buffers import add_buffer, buffer_report, fixed_spans, movable_spans, schedule_spans
+from app.solver.goals import WEEK_MINUTES, WEEK_SLOTS, add_session_goal
 from app.core.schema import SLOT_MINUTES, Buffer, EventCategory, EventMatch, SessionGoal
 
 WEEK = date(2026, 12, 14)

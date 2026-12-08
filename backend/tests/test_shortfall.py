@@ -2,10 +2,10 @@
 
 from datetime import date, datetime
 
-from app.goals import DAY_SLOTS
+from app.solver.goals import DAY_SLOTS
 from app.core.recurrence import Occurrence
 from app.core.schema import EventCategory, Importance, SessionGoal, SleepRule
-from app.shortfall import count_reason, largest_first, time_taken
+from app.solver.shortfall import count_reason, largest_first, time_taken
 
 WEEK = date(2026, 12, 21)
 SLEEP = SleepRule(id="sleep", min_minutes=360, target_minutes=480)

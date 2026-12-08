@@ -4,7 +4,7 @@ from datetime import date, time
 
 import pytest
 
-from app.pauses import (
+from app.solver.pauses import (
     cancels_for_good,
     check_pauses,
     effective_pausability,

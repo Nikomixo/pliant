@@ -25,7 +25,7 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from datetime import date, datetime, time, timedelta
 
-from app.pauses import pause_covering, week_days
+from app.solver.pauses import pause_covering, week_days
 from app.core.recurrence import COMMUTE_SUFFIX, owner_rule_id
 from app.core.schema import Change, Pause, ScheduledEvent, UnmetGoal
 

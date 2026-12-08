@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from itertools import combinations
 
-from app.goals import MAX_SLEEP_GAP_SLOTS, MIN_SLEEP_GAP_SLOTS, WEEK_MINUTES, LastWeek
+from app.solver.goals import MAX_SLEEP_GAP_SLOTS, MIN_SLEEP_GAP_SLOTS, WEEK_MINUTES, LastWeek
 from app.core.recurrence import DAYS_PER_WEEK, Occurrence, to_minutes
 from app.core.schema import (
     SLOT_MINUTES,

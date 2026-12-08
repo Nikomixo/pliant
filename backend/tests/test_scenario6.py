@@ -22,7 +22,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week
+from app.solver.solver import solve_week
 from conftest import THIS_SATURDAY, shift
 
 WEEK = date(2026, 12, 14)

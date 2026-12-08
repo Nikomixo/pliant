@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-import app.solver
+import app.solver.solver
 from app.core.schema import (
     EventCategory,
     Facts,
@@ -25,7 +25,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week
+from app.solver.solver import solve_week
 from conftest import ANCHOR_WEEK, THIS_SATURDAY, shift
 
 WEEK = date(2026, 12, 21)
@@ -225,7 +225,7 @@ def test_a_session_forced_out_by_a_new_event_names_it(rules):
 def test_the_count_search_shares_the_time_limit(monkeypatch, rules):
     # No time left at all: the search and the passes after it still return
     # a valid schedule, marked as not proven best.
-    monkeypatch.setattr(app.solver, "TIME_LIMIT_SECONDS", 0.0)
+    monkeypatch.setattr(app.solver.solver, "TIME_LIMIT_SECONDS", 0.0)
     result = solve_week([*rules, exercise()], WEEK, COMMUTE)
     assert result.status == "feasible"
     assert "exercise" in result.unmet_goals

@@ -11,8 +11,8 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date
 
-from app.goals import WEEK_MINUTES, Blocked
-from app.priority import is_must
+from app.solver.goals import WEEK_MINUTES, Blocked
+from app.solver.priority import is_must
 from app.core.recurrence import MINUTES_PER_DAY, Occurrence, owner_rule_id, to_minutes
 from app.core.schema import SLOT_MINUTES, SessionGoal, SleepRule, SoftGoal
 

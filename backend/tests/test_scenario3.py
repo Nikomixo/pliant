@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-import app.solver
+import app.solver.solver
 from app.core.schema import (
     EventCategory,
     Facts,
@@ -22,7 +22,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week, spacing_score
+from app.solver.solver import solve_week, spacing_score
 from app.core.recurrence import to_minutes
 from conftest import ANCHOR_WEEK
 
@@ -275,7 +275,7 @@ def test_out_of_time_returns_feasible_with_a_valid_schedule(
 ):
     # No time left after the first pass: later passes are skipped, the first
     # pass's schedule is kept, and the result says it is not proven best.
-    monkeypatch.setattr(app.solver, "TIME_LIMIT_SECONDS", 0.0)
+    monkeypatch.setattr(app.solver.solver, "TIME_LIMIT_SECONDS", 0.0)
     result = solve_week([*scenario1_rules, sleep, rhythm, exercise], ANCHOR_WEEK, COMMUTE)
     assert result.status == "feasible"
     assert len(sleeps_in_week(result)) == 7

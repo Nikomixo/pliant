@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from app.changes import REBALANCED
+from app.solver.changes import REBALANCED
 from app.core.recurrence import to_minutes
 from app.core.schema import (
     EventCategory,
@@ -26,7 +26,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week, spacing_score
+from app.solver.solver import solve_week, spacing_score
 from conftest import ANCHOR_WEEK, THIS_SATURDAY, shift
 
 # Every test here solves weeks (in its fixtures or itself), so the whole

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 from datetime import date, datetime, time, timedelta
 
-from app.boundary import check_consecutive_weeks
+from app.solver.boundary import check_consecutive_weeks
 from app.core.schema import (
     Buffer,
     EventCategory,
@@ -32,7 +32,7 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.solver import solve_week
+from app.solver.solver import solve_week
 
 WEEKS = [date(2026, 12, 7), date(2026, 12, 14), date(2026, 12, 21)]
 FACTS = Facts(commute_minutes=15)  # to and from work only

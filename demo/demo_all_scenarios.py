@@ -30,8 +30,8 @@ from app.core.schema import (
     SleepRule,
     Weekday,
 )
-from app.boundary import check_consecutive_weeks
-from app.solver import solve_week
+from app.solver.boundary import check_consecutive_weeks
+from app.solver.solver import solve_week
 
 THIS_SATURDAY = date(2026, 12, 12)
 WEEKS = [date(2026, 12, 14), date(2026, 12, 21)]

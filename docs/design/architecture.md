@@ -39,14 +39,14 @@ Paths are relative to `backend/app/`. Each layer's modules are moving into its o
 | `core/schema.py` | core | Pydantic models for every rule kind (`FixedEvent`, `Override`, `Pause`, `SessionGoal`, `SleepRule`, `SleepRhythmRule`, `Buffer`), the `Rule` union, `Facts`, and the result models (`ScheduledEvent`, `Conflict`, `UnmetGoal`, `Change`, `ScheduleResult`, and `JoinProblem` for weeks that do not join). Everything the LLM proposes is validated against these. |
 | `core/config.py` | core | Fixed solver settings: goal category order, default importance, move costs, pausability defaults, time limit, `MAX_PLANNED_WEEKS`. Never chosen by the LLM. |
 | `core/recurrence.py` | core | The time model: minutes from the week start, expanding recurring rules (anchors, intervals, overnight events) into a week's occurrences, commute blocks, applying overrides and pauses to occurrences. |
-| `goals.py` | solver | CP-SAT variables and penalties for sleep (length, gap, rhythm) and exercise sessions (count, spacing), including the link to last week. |
-| `buffers.py` | solver | Buffer spans (a shift and its commutes as one event), buffer constraints and the report of unkept buffers. |
-| `priority.py` | solver | Ranks soft goals: importance first, then category order. |
-| `pauses.py` | solver | Pausability checks and what a pause does to a week (days blocked, session counts scaled, reports). |
-| `shortfall.py` | solver | Time accounting for goals that only partly fit: which rules take the time, and the reason text. |
-| `changes.py` | solver | Compares two schedules of the same week and explains each change with its cause. |
-| `boundary.py` | solver | Joins consecutive weeks: events carried in from last week, last week's ends, and `check_consecutive_weeks`. |
-| `solver.py` | solver | `solve_week`: builds the model from the rules, runs the ranked passes, and reads back the result. |
+| `solver/goals.py` | solver | CP-SAT variables and penalties for sleep (length, gap, rhythm) and exercise sessions (count, spacing), including the link to last week. |
+| `solver/buffers.py` | solver | Buffer spans (a shift and its commutes as one event), buffer constraints and the report of unkept buffers. |
+| `solver/priority.py` | solver | Ranks soft goals: importance first, then category order. |
+| `solver/pauses.py` | solver | Pausability checks and what a pause does to a week (days blocked, session counts scaled, reports). |
+| `solver/shortfall.py` | solver | Time accounting for goals that only partly fit: which rules take the time, and the reason text. |
+| `solver/changes.py` | solver | Compares two schedules of the same week and explains each change with its cause. |
+| `solver/boundary.py` | solver | Joins consecutive weeks: events carried in from last week, last week's ends, and `check_consecutive_weeks`. |
+| `solver/solver.py` | solver | `solve_week`: builds the model from the rules, runs the ranked passes, and reads back the result. |
 | `storage.py` | store | `Store`: SQLite tables for revisions, rules, facts and schedule versions; transactions. No solver code. |
 | `planner.py` | store | `plan_week`, `prepare_change`, `commit_change`, `apply_change`: validate a change, re-plan stored weeks with the solver, save in one transaction, fingerprints, stale checks. |
 | `api_models.py` | api | `ErrorCode` and its HTTP statuses; request and response models. Imports only core, so the llm layer may use it. |

@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from app.changes import REBALANCED, compare_schedules
+from app.solver.changes import REBALANCED, compare_schedules
 from app.core.schema import EventCategory, ScheduledEvent
 
 WEEK = date(2026, 12, 14)
