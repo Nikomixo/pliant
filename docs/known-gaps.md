@@ -2,7 +2,8 @@
 
 Shortcomings of the solver after milestone 7, found by reviewing the code and
 milestone findings and by printing two consecutive weeks (2026-12-14 and
-2026-12-21) for every reference scenario. Ordered by severity within each
+2026-12-21) for every reference scenario, and those exposed by later
+milestones (14 and 15: the API, milestone 11). Ordered by severity within each
 group. When an entry is fixed, move it to "Fixed so far" and name the
 milestone that fixed it in that milestone's plan. Numbers never change, so a
 number always means the same gap.
@@ -62,3 +63,20 @@ states the buffers they want); 12, forward re-planning was manual
     an appointment or a meetup should be its own calendar block, like the
     work commute, with its length stored as a fact. Separate from buffers,
     which are free time and produce no event (milestone 9).
+
+## API
+
+14. **No authentication, so the API is local only.** Anyone who can reach
+    the port can read and change the calendar. The server binds to
+    127.0.0.1 with no setting to change that, and CORS is off.
+    Authentication (and HTTPS) must come before the API is exposed beyond
+    the machine; CORS will then be allowed for localhost origins only
+    (milestone 11, section 7).
+15. **Apply may not match the preview after a solver timeout.** Apply
+    solves again instead of saving the preview. The solver is
+    deterministic, except for a week that hits the 10-second time limit
+    (status `feasible`), which may come out differently. A caller that
+    sends the preview's fingerprint gets `preview_changed` and nothing is
+    saved, but the fingerprint is optional: without it, the saved weeks
+    can differ from what the user saw. The chat layer should always send
+    it (milestone 11, section 3).
